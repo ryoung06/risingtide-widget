@@ -8,6 +8,10 @@ export const TOUR_PHOTOS: Record<string, string> = {
   "Sunset Bird Rookery Cruise": "https://risingtidefl.com/wp-content/uploads/2020/04/Sunset-Bird-Rookery-Boat-Cruise-image-5-1024x683.jpg",
   "Sunset to Full Moon Cruise": "https://risingtidefl.com/wp-content/uploads/2020/01/Sunset-to-Full-Moon-Cruise-image-1-1024x539.jpg",
 };
+// Exact names the hub picker uses.
+TOUR_PHOTOS["Mangrove Tunnels and Mudflats Kayak Tour"] = TOUR_PHOTOS["Mangrove Tunnels & Mudflats Kayak Tour"];
+TOUR_PHOTOS["Life's a Beach Cruise"] = TOUR_PHOTOS["Life's a Beach Barrier Island Shelling"];
+TOUR_PHOTOS["Sunset Bird Rookery Boat Cruise"] = TOUR_PHOTOS["Sunset Bird Rookery Cruise"];
 export function getTourPhoto(name?: string): string | undefined {
   if (!name) return undefined;
   if (TOUR_PHOTOS[name]) return TOUR_PHOTOS[name];

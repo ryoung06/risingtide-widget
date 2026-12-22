@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { useMessages } from '@opencx/widget-react-headless';
 import { saveSearchContext } from '../data/searchContext';
 import { floridaToday } from '../lib/floridaDate';
+import { searchTours, type PickerQuery, type PickerRow } from '../lib/hub';
+import { PickerResults } from './PickerResults';
 type TourType = 'kayak' | 'boat' | 'both';
 const label = { fontSize: 12, fontWeight: 600, color: '#44403C', marginBottom: 4, display: 'block' } as const;
 const inputStyle = { width: '100%', padding: '8px 10px', border: '1px solid #E7E5E4', borderRadius: 6, fontSize: 14, boxSizing: 'border-box' as const };
@@ -14,6 +16,9 @@ export function IntakeForm({ initialTourType }: { initialTourType?: TourType }) 
   const [kidsUnder12, setKidsUnder12] = useState(0);
   const [tourType, setTourType] = useState<TourType>(initialTourType || 'kayak');
   const [submitted, setSubmitted] = useState(false);
+  const [privateBoat, setPrivateBoat] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [found, setFound] = useState<{ q: PickerQuery; rows: PickerRow[] } | null>(null);
   const { sendMessage } = useMessages();
   const showTourTypeSelector = !initialTourType;
   const headerTitle =
@@ -60,6 +65,18 @@ export function IntakeForm({ initialTourType }: { initialTourType?: TourType }) 
       adults,
       kidsUnder12,
     });
+    // Instant results from the hub (FareHarbor live seats). If it can't answer, ask the bot as before.
+    const q: PickerQuery = { from: startDate, to: useDateRange && endDate > startDate ? endDate : startDate, type: tourType, adults, kids: kidsUnder12,
+      private: privateBoat && tourType !== 'kayak' };
+    setLoading(true);
+    try {
+      const rows = await searchTours(q);
+      setFound({ q, rows });
+      setLoading(false);
+      return;
+    } catch {
+      setLoading(false);
+    }
     try {
       await (sendMessage as any)({ content: message });
       setSubmitted(true);
@@ -73,6 +90,7 @@ export function IntakeForm({ initialTourType }: { initialTourType?: TourType }) 
       }
     }
   };
+  if (found) return <PickerResults q={found.q} rows={found.rows} />;
   if (submitted) {
     return (
       <div style={{ padding: '10px 14px', background: '#F5F5F4', borderRadius: 12, fontSize: 13, color: '#57534E' }}>
@@ -128,13 +146,22 @@ export function IntakeForm({ initialTourType }: { initialTourType?: TourType }) 
             Heads up: children under 12 must ride in a tandem kayak with an adult.
           </div>
         )}
-        <button type="button" onClick={handleSubmit}
+        {tourType !== 'kayak' && adults + kidsUnder12 <= 6 && (
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#57534E', cursor: 'pointer' }}>
+            <input type="checkbox" checked={privateBoat} onChange={(e) => setPrivateBoat(e.target.checked)} />
+            Private boat for just our group (up to 6)
+          </label>
+        )}
+        {useDateRange && (
+          <div style={{ fontSize: 11, color: '#78716C' }}>Up to 7 days at a time.</div>
+        )}
+        <button type="button" onClick={handleSubmit} disabled={loading}
           style={{
             padding: '10px 14px', background: '#0A6E76', color: 'white',
             border: 'none', borderRadius: 8, fontWeight: 600, fontSize: 14,
             cursor: 'pointer', marginTop: 4,
           }}>
-          Check Availability →
+          {loading ? 'Checking…' : 'Check Availability →'}
         </button>
       </div>
     </div>
