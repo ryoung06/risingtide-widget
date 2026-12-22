@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { useMessages } from '@opencx/widget-react-headless';
 import { saveSearchContext } from '../data/searchContext';
+import { floridaToday } from '../lib/floridaDate';
 type TourType = 'kayak' | 'boat' | 'both';
 const label = { fontSize: 12, fontWeight: 600, color: '#44403C', marginBottom: 4, display: 'block' } as const;
 const inputStyle = { width: '100%', padding: '8px 10px', border: '1px solid #E7E5E4', borderRadius: 6, fontSize: 14, boxSizing: 'border-box' as const };
 export function IntakeForm({ initialTourType }: { initialTourType?: TourType }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = floridaToday();
   const [startDate, setStartDate] = useState(today);
   const [useDateRange, setUseDateRange] = useState(false);
   const [endDate, setEndDate] = useState(today);

@@ -21,22 +21,6 @@ export function BotMessageRouter(props: any) {
   const rawAction = props?.data?.action;
   const action = normalizeAction(rawAction);
   const message = (props?.data?.message || '').trim();
-  console.log('[BOT MSG]', {
-    hasAction: !!action,
-    actionName: action?.name,
-    actionStatus: action?.data?.status,
-    dataWasString: typeof rawAction?.data === 'string',
-    messageLen: message.length,
-    messagePreview: message.slice(0, 120),
-    matchesIntakeMarker: INTAKE_MARKER.test(message),
-    matchesAvailMarker: AVAIL_MARKER.test(message),
-  });
-  if (action?.name === 'fare_harbor_action_check_availability') {
-    console.log('[FH AVAIL FULL]', JSON.stringify(action, null, 2));
-  }
-  if (action?.name === 'fare_harbor_action_get_payment_link') {
-    console.log('[FH PAYMENT FULL]', JSON.stringify(action, null, 2));
-  }
   const availMatch = message.match(AVAIL_MARKER);
   if (availMatch) {
     try {

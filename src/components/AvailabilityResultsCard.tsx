@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useMessages } from '@opencx/widget-react-headless';
 import { Markdown } from './Markdown';
 import { getTourPhoto } from '../data/tourPhotos';
+import { ymd } from '../lib/floridaDate';
 import { saveSearchContext, readSearchContext, contextSnippet } from '../data/searchContext';
 type Result = {
   tour: string;
@@ -21,7 +22,7 @@ function toIsoDate(dateLabel: string): string | null {
   if (attempt.getTime() < now.getTime() - 30 * 24 * 60 * 60 * 1000) {
     attempt.setFullYear(now.getFullYear() + 1);
   }
-  return attempt.toISOString().slice(0, 10);
+  return ymd(attempt);
 }
 export function AvailabilityResultsCard({ results, lead }: { results: Result[]; lead?: string }) {
   const { sendMessage } = useMessages();

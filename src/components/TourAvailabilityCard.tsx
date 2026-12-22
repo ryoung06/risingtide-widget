@@ -3,10 +3,14 @@ import { useMessages } from '@opencx/widget-react-headless';
 import { Markdown } from './Markdown';
 import { getTourPhoto, TOUR_PHOTOS } from '../data/tourPhotos';
 import { saveSearchContext, readSearchContext, contextSnippet } from '../data/searchContext';
-const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-const fmtDateShort = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-const toIsoYmd = (iso: string) => new Date(iso).toISOString().slice(0, 10);
+import { floridaToday } from '../lib/floridaDate';
+// Tour times are Naples times: format them in Florida's zone, not the visitor's
+// (a trip planner in California would otherwise see a 9 AM tour as 6 AM).
+const TZ = 'America/New_York';
+const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: TZ });
+const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: TZ });
+const fmtDateShort = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: TZ });
+const toIsoYmd = (iso: string) => floridaToday(new Date(iso));
 function extractTourName(message: string): string | undefined {
   if (!message) return undefined;
   const lower = message.toLowerCase();

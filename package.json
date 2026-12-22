@@ -9,8 +9,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@opencx/widget-react": "latest",
-    "@opencx/widget-react-headless": "latest",
+    "@opencx/widget-react": "4.0.62",
+    "@opencx/widget-react-headless": "4.0.62",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

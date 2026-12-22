@@ -2,18 +2,24 @@
 <html>
 <head>
 <meta charset="UTF-8" />
-<title>Tide — Test Page V22</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tide — Test Page V23</title>
 <style>
 body { font-family: system-ui, sans-serif; padding: 40px; max-width: 700px; margin: 0 auto; }
 h1 { color: #0A6E76; }
+/* Same 72px sticky bar the live site shows on phones, to check the bubble clears it. */
+.bar { display: none; }
+@media (max-width: 767px) {
+  .bar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; height: 72px; background: #fff; box-shadow: 0 -2px 8px rgba(0,0,0,.15); }
+  .bar a { flex: 1; display: flex; align-items: center; justify-content: center; font-weight: 600; color: #0A6E76; text-decoration: none; }
+  .bar a.book { background: #3fa34d; color: #fff; }
+}
 </style>
-<script>
-window.process = { env: { NODE_ENV: 'production' } };
-window.global = window;
-</script>
 </head>
 <body>
-<h1>RTE Adventure Bot — test page V22</h1>
-<script src="/widget.js?v=22"></script>
+<h1>RTE Adventure Bot — test page V23</h1>
+<p>The chat bubble appears after the page loads. The full chat downloads when you scroll, touch or tap the bubble.</p>
+<div class="bar"><a href="#">Call</a><a href="#">Tours</a><a href="#">Rentals</a><a class="book" href="#">Book Now</a></div>
+<script src="/loader.js?v=23" defer></script>
 </body>
 </html>
