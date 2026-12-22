@@ -18,9 +18,9 @@
     btn.type = 'button';
     btn.setAttribute('aria-label', 'Chat with us');
     btn.title = 'Chat with us';
-    btn.style.cssText = 'position:fixed;right:20px;bottom:' + (phone ? 90 : 20) + 'px;width:60px;height:60px;border:0;border-radius:50%;' +
+    btn.style.cssText = 'position:fixed;right:20px;bottom:' + (phone ? 90 : 20) + 'px;width:52px;height:52px;border:0;border-radius:50%;' +
       'background:#0A6E76;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer;z-index:9999999;padding:0;display:flex;align-items:center;justify-content:center';
-    btn.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+    btn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
     btn.addEventListener('click', function () {
       wantOpen = true;
       btn.style.opacity = '0.7';
