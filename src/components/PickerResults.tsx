@@ -20,9 +20,8 @@ const statusOf = (r: PickerRow) => r.status || (r.action === 'book' ? 'open' : r
 
 function Tag({ r }: { r: PickerRow }) {
   const s = statusOf(r);
-  const [text, bg, fg] = r.pick ? [s === 'going' ? 'Our pick · already going' : 'Our pick', C.teal, 'white']
-    : s === 'going' ? ['Already going', '#E3F2EC', '#1F7A55']
-    : s === 'open' ? ['Book online', '#E3F2EC', '#1F7A55']
+  const [text, bg, fg] = r.pick ? ['Our pick', C.teal, 'white']
+    : s === 'going' || s === 'open' ? ['Book online', '#E3F2EC', '#1F7A55']
     : s === 'call' ? ['Call to book', '#FFF1D6', '#9A5B00']
     : ['Waitlist', '#ECEFF1', '#55636A'];
   return <span style={{ display: 'inline-block', fontSize: 11, fontWeight: 700, padding: '2px 7px', borderRadius: 999, background: bg, color: fg, marginBottom: 3 }}>{text}</span>;
@@ -73,13 +72,16 @@ function BookCard({ q, row }: { q: PickerQuery; row: PickerRow }) {
   return (
     <div style={{ background: 'white', border: row.pick ? `2px solid ${C.teal}` : `1px solid ${C.line}`, borderRadius: 12, padding: 10, margin: '0 0 8px', boxShadow: row.pick ? '0 2px 8px rgba(21,111,140,.15)' : 'none' }}>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-        {photo && <img src={photo} alt="" loading="lazy" style={{ width: 54, height: 54, objectFit: 'cover', borderRadius: 8, flex: 'none' }} />}
+        <div style={{ flex: 'none', width: 62, textAlign: 'center', background: '#EEF6F8', borderRadius: 8, padding: '6px 2px' }}>
+          <div style={{ fontSize: 17, fontWeight: 800, color: C.teal, lineHeight: 1 }}>{fmtTime(row.start).split(' ')[0]}</div>
+          <div style={{ fontSize: 11, fontWeight: 700, color: C.teal, marginTop: 2 }}>{fmtTime(row.start).split(' ')[1]}</div>
+          <div style={{ fontSize: 10.5, color: C.muted, marginTop: 3 }}>{fmtDay(row.day).replace(',', '')}</div>
+        </div>
+        {photo && <img src={photo} alt="" loading="lazy" style={{ width: 46, height: 46, objectFit: 'cover', borderRadius: 8, flex: 'none' }} />}
         <div style={{ flex: 1, minWidth: 0 }}>
           <Tag r={row} />
           <div style={{ fontWeight: 700, fontSize: 14, color: C.text, lineHeight: 1.2 }}>{row.tour}</div>
-          <div style={{ fontSize: 12.5, color: C.muted, marginTop: 3 }}>
-            {fmtDay(row.day)} · {fmtTime(row.start)}{row.seats_left != null ? <> · <b style={{ color: row.seats_left <= 3 ? '#B45309' : C.muted }}>{seatsText(row.seats_left)}</b></> : null}
-          </div>
+          {row.seats_left != null && <div style={{ fontSize: 12.5, marginTop: 3, fontWeight: 700, color: row.seats_left <= 3 ? '#B45309' : C.muted }}>{seatsText(row.seats_left)}</div>}
         </div>
         {isCall ? <a href={PHONE_TEL} style={{ ...btn(C.teal), textDecoration: 'none' }}>Call</a>
           : <button type="button" onClick={book} disabled={busy} style={btn(C.teal)}>{busy ? '…' : 'Book'}</button>}
@@ -97,7 +99,7 @@ function BoxLine({ q, row, kind }: { q: PickerQuery; row: PickerRow; kind: 'add'
   return (
     <div style={{ padding: '8px 0', borderTop: '1px solid rgba(0,0,0,.07)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-        <span style={{ fontSize: 13, color: C.text }}><b>{fmtDay(row.day)} {fmtTime(row.start)}</b> {row.tour.replace(/ (Eco-)?Cruise$| Excursion$/, '')}</span>
+        <span style={{ fontSize: 13, color: C.text, lineHeight: 1.3 }}><b style={{ fontSize: 15, color: C.teal }}>{fmtTime(row.start)}</b> <span style={{ color: C.muted, fontSize: 12 }}>{fmtDay(row.day)}</span><br />{row.tour.replace(/ (Eco-)?Cruise$| Excursion$/, '')}{row.seats_left != null && kind === 'full' ? <span style={{ color: C.muted, fontSize: 12 }}> · {seatsText(row.seats_left)}</span> : null}</span>
         {kind === 'add'
           ? <a href={PHONE_TEL} style={{ ...btn('white', C.teal, C.teal), textDecoration: 'none', padding: '6px 10px' }}>Call to book</a>
           : !sent && <button type="button" onClick={() => setForm(!form)} style={{ ...btn('white', '#55636A', '#9AA8AE'), padding: '6px 10px' }}>Join waitlist</button>}
@@ -131,7 +133,7 @@ function Section({ q, kind, rows }: { q: PickerQuery; kind: 'kayak' | 'boat'; ro
       </div>
       {cards.map((r) => <BookCard key={`${r.day}${r.start}${r.availability_pk}`} q={q} row={r} />)}
       {add.length > 0 && (
-        <Box tone="amber" title="We can add a boat for your group" sub="These times need our second boat. Call and we can book it right away.">
+        <Box tone="amber" title="Not open online yet: call to book" sub="These trips run on our second boat, which isn't open for online booking yet. Call and we can book it for your group.">
           {add.map((r) => <BoxLine key={`a${r.day}${r.start}${r.availability_pk}`} q={q} row={r} kind="add" />)}
         </Box>
       )}
