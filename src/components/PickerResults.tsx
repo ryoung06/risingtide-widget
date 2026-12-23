@@ -216,6 +216,8 @@ export function PickerResults({ q, rows, nearby = [], others = [], rental = null
       style={{ flex: 1, padding: '8px 4px', fontSize: 13, fontWeight: 700, borderRadius: 8, cursor: 'pointer', border: `1px solid ${only === v ? C.teal : C.line}`, background: only === v ? C.teal : 'white', color: only === v ? 'white' : C.teal }}>{text}</button>
   );
   const dayBookable = dayRows.some((r) => r.action === 'book');
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
+  const fullTitle = (d: string) => (d === today && !rows.some((r) => r.day === d) ? "No more trips today" : `${fmtDay(d)} is full online`);
   return (
     <div style={{ background: C.soft, border: `1px solid ${C.line}`, borderRadius: 14, padding: '10px 12px 12px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -244,7 +246,7 @@ export function PickerResults({ q, rows, nearby = [], others = [], rental = null
 
       {!dayBookable && (
         <div style={{ ...card, padding: '10px 12px 12px' }}>
-          <div style={{ fontWeight: 800, fontSize: 15, color: C.text }}>{range ? `${fmtDay(day)} is full online` : !bookable ? `${fmtDay(q.from)} is full online` : 'Nothing open online'}</div>
+          <div style={{ fontWeight: 800, fontSize: 15, color: C.text }}>{range ? fullTitle(day) : !bookable ? fullTitle(q.from) : 'Nothing open online'}</div>
           {others.filter((o) => !range || o.day === day).map((o) => (
             <button key={o.kind + o.day} type="button" onClick={() => onDay && onDay(o.day, o.kind)} style={{ ...suggest, borderColor: '#9CC2D0', background: '#F2F9FB' }}>
               <span>{o.kind === 'kayak' ? '🛶 Kayak tours' : '⛴ Boat tours'} have room {o.day === q.from && !range ? 'that day' : `on ${fmtDay(o.day)}`}: <b>{o.trips} {o.trips === 1 ? 'trip' : 'trips'}</b>, up to {o.seats} {o.seats === 1 ? 'seat' : 'seats'}</span>
