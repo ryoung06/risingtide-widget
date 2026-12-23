@@ -27,27 +27,50 @@ function Tag({ r }: { r: PickerRow }) {
   return <span style={{ display: 'inline-block', fontSize: 11, fontWeight: 700, padding: '2px 7px', borderRadius: 999, background: bg, color: fg, marginBottom: 3 }}>{text}</span>;
 }
 
-function ContactForm({ q, row, label, onDone }: { q: PickerQuery; row: PickerRow; label: string; onDone: () => void }) {
+type How = 'sms' | 'email' | '';
+function ContactForm({ q, row, label, onDone }: { q: PickerQuery; row: PickerRow; label: string; onDone: (how: How) => void }) {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [hp, setHp] = useState('');
+  const [how, setHow] = useState<'sms' | 'email'>('sms');
+  const [ok, setOk] = useState(false);
   const [state, setState] = useState<'idle' | 'sending' | 'error'>('idle');
-  const why = statusOf(row) === 'full' ? 'waitlist for cancellations' : statusOf(row) === 'add_boat' ? 'second boat for the group' : 'call to book';
+  const [err, setErr] = useState('');
+  const waitlist = statusOf(row) === 'full';
+  const why = waitlist ? 'waitlist for cancellations' : statusOf(row) === 'add_boat' ? 'second boat for the group' : 'call to book';
   const send = async () => {
-    if (!name.trim() || (!phone.trim() && !email.trim())) { setState('error'); return; }
+    if (!name.trim() || (!phone.trim() && !email.trim())) { setErr(`Please add your name and a phone or email. Or call ${PHONE}.`); setState('error'); return; }
+    if (waitlist && ok && how === 'sms' && !phone.trim()) { setErr('Add a phone number so we can text you.'); setState('error'); return; }
+    if (waitlist && ok && how === 'email' && !email.trim()) { setErr('Add an email so we can email you.'); setState('error'); return; }
     setState('sending');
-    const ok = await joinWaitlist({ day: row.day, start: row.start, item_pk: row.item_pk, availability_pk: row.availability_pk, name, phone, email, website: hp,
-      party: q.adults + q.kids, note: `${q.adults} adults${q.kids ? `, ${q.kids} kids` : ''}${q.private ? ', private' : ''} (${why})` }).catch(() => false);
-    if (ok) onDone(); else setState('error');
+    const notify: How = waitlist && ok ? how : '';
+    const sent = await joinWaitlist({ day: row.day, start: row.start, item_pk: row.item_pk, availability_pk: row.availability_pk, name, phone, email, website: hp,
+      party: q.adults + q.kids, notify, consent: Boolean(notify),
+      note: `${q.adults} adults${q.kids ? `, ${q.kids} kids` : ''}${q.private ? ', private' : ''} (${why})` }).catch(() => false);
+    if (sent) onDone(notify); else { setErr(`Something went wrong. Please call ${PHONE}.`); setState('error'); }
   };
+  const pill = (v: 'sms' | 'email', text: string) => (
+    <button type="button" aria-pressed={how === v} onClick={() => setHow(v)}
+      style={{ flex: 1, padding: '7px 6px', fontSize: 13, fontWeight: 700, borderRadius: 8, cursor: 'pointer', border: `1px solid ${how === v ? C.teal : C.line}`, background: how === v ? '#EEF6F8' : 'white', color: how === v ? C.teal : C.muted }}>{text}</button>
+  );
   return (
     <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
       <input placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} style={input} />
       <input placeholder="Phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} style={input} />
       <input placeholder="Email (if no phone)" type="email" value={email} onChange={(e) => setEmail(e.target.value)} style={input} />
       <input tabIndex={-1} autoComplete="off" aria-hidden="true" value={hp} onChange={(e) => setHp(e.target.value)} style={{ position: 'absolute', left: -9999, width: 1, height: 1 }} />
-      {state === 'error' && <div style={{ fontSize: 12, color: '#B91C1C' }}>Please add your name and a phone or email. Or call {PHONE}.</div>}
+      {waitlist && (
+        <div style={{ background: '#F6FAFB', border: `1px solid ${C.line}`, borderRadius: 8, padding: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ fontSize: 12.5, fontWeight: 700, color: C.text }}>If a seat opens, how should we tell you?</div>
+          <div style={{ display: 'flex', gap: 6 }}>{pill('sms', 'Text me')}{pill('email', 'Email me')}</div>
+          <label style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 11.5, color: '#36505A', lineHeight: 1.35, cursor: 'pointer' }}>
+            <input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} style={{ marginTop: 2 }} />
+            <span>Yes, {how === 'sms' ? 'text' : 'email'} me a booking link if a seat opens on this trip. {how === 'sms' ? 'Msg & data rates may apply. Reply STOP to opt out.' : 'Only about this trip.'}</span>
+          </label>
+        </div>
+      )}
+      {state === 'error' && <div style={{ fontSize: 12, color: '#B91C1C' }}>{err}</div>}
       <button type="button" onClick={send} disabled={state === 'sending'} style={btn(C.teal)}>{state === 'sending' ? 'Sending…' : label}</button>
     </div>
   );
@@ -108,7 +131,7 @@ function TimeGroup({ q, rows }: { q: PickerQuery; rows: PickerRow[] }) {
 // Compact line inside the amber (second boat) or grey (full, waitlist) box.
 function BoxLine({ q, row, kind }: { q: PickerQuery; row: PickerRow; kind: 'add' | 'full' }) {
   const [form, setForm] = useState(false);
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState<string | false>(false);
   return (
     <div style={{ padding: '8px 0', borderTop: '1px solid rgba(0,0,0,.07)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -119,8 +142,8 @@ function BoxLine({ q, row, kind }: { q: PickerQuery; row: PickerRow; kind: 'add'
       </div>
       {kind === 'add' && !sent && <button type="button" onClick={() => setForm(!form)} style={{ background: 'none', border: 'none', color: C.teal, fontSize: 12, textDecoration: 'underline', cursor: 'pointer', padding: '4px 0 0', float: 'right' }}>or have us call you</button>}
       <div style={{ clear: 'both' }} />
-      {sent && <div style={{ fontSize: 12, color: C.teal, marginTop: 4, fontWeight: 700 }}>{kind === 'full' ? "You're on the waitlist. We'll let you know if seats open up." : "Got it. We'll call you back (8 AM to 6 PM)."}</div>}
-      {form && !sent && <ContactForm q={q} row={row} label={kind === 'full' ? 'Join waitlist' : 'Call me back'} onDone={() => setSent(true)} />}
+      {sent && <div style={{ fontSize: 12, color: C.teal, marginTop: 4, fontWeight: 700 }}>{kind === 'full' ? (sent === 'sms' ? "You're on the waitlist. We'll text you a booking link if a seat opens." : sent === 'email' ? "You're on the waitlist. We'll email you a booking link if a seat opens." : "You're on the waitlist. We'll let you know if seats open up.") : "Got it. We'll call you back (8 AM to 6 PM)."}</div>}
+      {form && !sent && <ContactForm q={q} row={row} label={kind === 'full' ? 'Join waitlist' : 'Call me back'} onDone={(how) => setSent(how || 'yes')} />}
     </div>
   );
 }
