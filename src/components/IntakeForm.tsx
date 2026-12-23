@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMessages } from '@opencx/widget-react-headless';
 import { saveSearchContext } from '../data/searchContext';
 import { floridaToday } from '../lib/floridaDate';
-import { searchTours, type PickerQuery, type PickerRow } from '../lib/hub';
+import { searchTours, type PickerQuery, type PickerAnswer } from '../lib/hub';
 import { PickerResults } from './PickerResults';
 type TourType = 'kayak' | 'boat' | 'both';
 const label = { fontSize: 12, fontWeight: 600, color: '#44403C', marginBottom: 4, display: 'block' } as const;
@@ -18,7 +18,7 @@ export function IntakeForm({ initialTourType }: { initialTourType?: TourType }) 
   const [submitted, setSubmitted] = useState(false);
   const [privateBoat, setPrivateBoat] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [found, setFound] = useState<{ q: PickerQuery; rows: PickerRow[] } | null>(null);
+  const [found, setFound] = useState<{ q: PickerQuery; a: PickerAnswer } | null>(null);
   const { sendMessage } = useMessages();
   const showTourTypeSelector = !initialTourType;
   const headerTitle =
@@ -70,8 +70,8 @@ export function IntakeForm({ initialTourType }: { initialTourType?: TourType }) 
       private: privateBoat && tourType !== 'kayak' };
     setLoading(true);
     try {
-      const rows = await searchTours(q);
-      setFound({ q, rows });
+      const a = await searchTours(q);
+      setFound({ q, a });
       setLoading(false);
       return;
     } catch {
@@ -90,7 +90,8 @@ export function IntakeForm({ initialTourType }: { initialTourType?: TourType }) 
       }
     }
   };
-  if (found) return <PickerResults q={found.q} rows={found.rows} />;
+  if (found) return <PickerResults q={found.q} rows={found.a.rows} nearby={found.a.nearby}
+    onDay={async (day) => { const q2 = { ...found.q, from: day, to: day }; try { setFound({ q: q2, a: await searchTours(q2) }); } catch { /* keep the current list */ } }} />;
   if (submitted) {
     return (
       <div style={{ padding: '10px 14px', background: '#F5F5F4', borderRadius: 12, fontSize: 13, color: '#57534E' }}>

@@ -1,29 +1,45 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { getTourPhoto } from '../data/tourPhotos';
-import { bookingLink, joinWaitlist, PHONE, PHONE_TEL, type PickerQuery, type PickerRow } from '../lib/hub';
+import { bookingLink, joinWaitlist, PHONE, PHONE_TEL, type NearbyDay, type PickerQuery, type PickerRow } from '../lib/hub';
 
-const C = { teal: '#0A6E76', line: '#E7E5E4', soft: '#F5F5F4', text: '#292524', muted: '#57534E' };
+// Ryan 2026-12-23: kayak and boat sections, a status tag on every trip, "Our pick" on the trip
+// we most want filled, seats left on everything, second-boat offers in an amber box, full boat
+// trips as "join the waitlist for cancellations", and never a dead end (nearby days + call).
+const C = { teal: '#156F8C', line: '#E0E7EA', soft: '#F7F9FA', text: '#1F2D33', muted: '#5B6B72', amber: '#FFF7E8', amberLine: '#F1D39A', grey: '#F1F3F4', greyLine: '#D6DCDF' };
 const fmtTime = (hhmm: string) => {
   const [h, m] = hhmm.split(':').map(Number);
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 };
 const fmtDay = (ymd: string) => new Date(ymd + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 const btn = (bg: string, fg = 'white', border = bg) => ({
-  padding: '7px 12px', background: bg, color: fg, border: `1px solid ${border}`, borderRadius: 8, fontWeight: 600, fontSize: 13, cursor: 'pointer', whiteSpace: 'nowrap' as const,
+  padding: '8px 13px', background: bg, color: fg, border: `1.5px solid ${border}`, borderRadius: 8, fontWeight: 700, fontSize: 13, cursor: 'pointer', whiteSpace: 'nowrap' as const,
 });
 const input = { width: '100%', padding: '7px 9px', border: `1px solid ${C.line}`, borderRadius: 6, fontSize: 14, boxSizing: 'border-box' as const };
+const seatsText = (n: number | null) => (n == null ? '' : `${n} ${n === 1 ? 'seat' : 'seats'} left`);
+const statusOf = (r: PickerRow) => r.status || (r.action === 'book' ? 'open' : r.action === 'waitlist' ? 'full' : 'call');
 
-function CallBackForm({ q, row, onDone }: { q: PickerQuery; row: PickerRow; onDone: () => void }) {
+function Tag({ r }: { r: PickerRow }) {
+  const s = statusOf(r);
+  const [text, bg, fg] = r.pick ? [s === 'going' ? 'Our pick · already going' : 'Our pick', C.teal, 'white']
+    : s === 'going' ? ['Already going', '#E3F2EC', '#1F7A55']
+    : s === 'open' ? ['Book online', '#E3F2EC', '#1F7A55']
+    : s === 'call' ? ['Call to book', '#FFF1D6', '#9A5B00']
+    : ['Waitlist', '#ECEFF1', '#55636A'];
+  return <span style={{ display: 'inline-block', fontSize: 11, fontWeight: 700, padding: '2px 7px', borderRadius: 999, background: bg, color: fg, marginBottom: 3 }}>{text}</span>;
+}
+
+function ContactForm({ q, row, label, onDone }: { q: PickerQuery; row: PickerRow; label: string; onDone: () => void }) {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [hp, setHp] = useState('');
   const [state, setState] = useState<'idle' | 'sending' | 'error'>('idle');
+  const why = statusOf(row) === 'full' ? 'waitlist for cancellations' : statusOf(row) === 'add_boat' ? 'second boat for the group' : 'call to book';
   const send = async () => {
     if (!name.trim() || (!phone.trim() && !email.trim())) { setState('error'); return; }
     setState('sending');
     const ok = await joinWaitlist({ day: row.day, start: row.start, item_pk: row.item_pk, availability_pk: row.availability_pk, name, phone, email, website: hp,
-      party: q.adults + q.kids, note: `${q.adults} adults${q.kids ? `, ${q.kids} kids` : ''}${q.private ? ', private' : ''} (${row.action === 'waitlist' ? 'second boat' : 'call to book'})` }).catch(() => false);
+      party: q.adults + q.kids, note: `${q.adults} adults${q.kids ? `, ${q.kids} kids` : ''}${q.private ? ', private' : ''} (${why})` }).catch(() => false);
     if (ok) onDone(); else setState('error');
   };
   return (
@@ -33,17 +49,16 @@ function CallBackForm({ q, row, onDone }: { q: PickerQuery; row: PickerRow; onDo
       <input placeholder="Email (if no phone)" type="email" value={email} onChange={(e) => setEmail(e.target.value)} style={input} />
       <input tabIndex={-1} autoComplete="off" aria-hidden="true" value={hp} onChange={(e) => setHp(e.target.value)} style={{ position: 'absolute', left: -9999, width: 1, height: 1 }} />
       {state === 'error' && <div style={{ fontSize: 12, color: '#B91C1C' }}>Please add your name and a phone or email. Or call {PHONE}.</div>}
-      <button type="button" onClick={send} disabled={state === 'sending'} style={btn(C.teal)}>{state === 'sending' ? 'Sending…' : 'Call me back'}</button>
+      <button type="button" onClick={send} disabled={state === 'sending'} style={btn(C.teal)}>{state === 'sending' ? 'Sending…' : label}</button>
     </div>
   );
 }
 
-function Row({ q, row }: { q: PickerQuery; row: PickerRow }) {
+function BookCard({ q, row }: { q: PickerQuery; row: PickerRow }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const [form, setForm] = useState(false);
-  const [sent, setSent] = useState(false);
   const photo = getTourPhoto(row.tour);
+  const isCall = row.action !== 'book';
   const book = async () => {
     // Open the tab now (inside the tap) so phones don't block it, then point it at FareHarbor.
     const w = window.open('', '_blank');
@@ -55,51 +70,104 @@ function Row({ q, row }: { q: PickerQuery; row: PickerRow }) {
     } catch { if (w) w.close(); setMsg(`Could not reach FareHarbor. Please call ${PHONE}.`); }
     setBusy(false);
   };
-  const seats = row.action === 'book' && row.seats_left != null && row.seats_left <= 4 ? `${row.seats_left} left` : null;
   return (
-    <div style={{ display: 'flex', gap: 10, padding: 10, borderTop: `1px solid ${C.soft}` }}>
-      {photo && <img src={photo} alt="" loading="lazy" style={{ width: 54, height: 54, objectFit: 'cover', borderRadius: 8, flex: 'none' }} />}
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontWeight: 600, fontSize: 13, color: C.text }}>{row.tour}</div>
-        <div style={{ fontSize: 12, color: C.muted }}>{fmtDay(row.day)} · {fmtTime(row.start)}{seats ? ` · ${seats}` : ''}</div>
-        {row.note && <div style={{ fontSize: 12, color: C.muted, marginTop: 4, lineHeight: 1.4 }}>{row.note}</div>}
-        {msg && <div style={{ fontSize: 12, color: '#B45309', marginTop: 4 }}>{msg}</div>}
-        {sent && <div style={{ fontSize: 12, color: C.teal, marginTop: 4, fontWeight: 600 }}>Got it. We'll call you back (8 AM to 6 PM).</div>}
-        {form && !sent && <CallBackForm q={q} row={row} onDone={() => setSent(true)} />}
+    <div style={{ background: 'white', border: row.pick ? `2px solid ${C.teal}` : `1px solid ${C.line}`, borderRadius: 12, padding: 10, margin: '0 0 8px', boxShadow: row.pick ? '0 2px 8px rgba(21,111,140,.15)' : 'none' }}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+        {photo && <img src={photo} alt="" loading="lazy" style={{ width: 54, height: 54, objectFit: 'cover', borderRadius: 8, flex: 'none' }} />}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <Tag r={row} />
+          <div style={{ fontWeight: 700, fontSize: 14, color: C.text, lineHeight: 1.2 }}>{row.tour}</div>
+          <div style={{ fontSize: 12.5, color: C.muted, marginTop: 3 }}>
+            {fmtDay(row.day)} · {fmtTime(row.start)}{row.seats_left != null ? <> · <b style={{ color: row.seats_left <= 3 ? '#B45309' : C.muted }}>{seatsText(row.seats_left)}</b></> : null}
+          </div>
+        </div>
+        {isCall ? <a href={PHONE_TEL} style={{ ...btn(C.teal), textDecoration: 'none' }}>Call</a>
+          : <button type="button" onClick={book} disabled={busy} style={btn(C.teal)}>{busy ? '…' : 'Book'}</button>}
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'stretch' }}>
-        {row.action === 'book' && <button type="button" onClick={book} disabled={busy} style={btn(C.teal)}>{busy ? '…' : 'Book'}</button>}
-        {row.action !== 'book' && <a href={PHONE_TEL} style={{ ...btn(C.teal), textDecoration: 'none', textAlign: 'center' }}>Call</a>}
-        {row.action !== 'book' && !sent && <button type="button" onClick={() => setForm(!form)} style={btn('white', C.teal, C.teal)}>{row.action === 'waitlist' ? 'Waitlist' : 'Call me'}</button>}
-      </div>
+      {row.note && <div style={{ fontSize: 12.5, color: '#36505A', background: '#EEF6F8', borderRadius: 8, padding: '7px 9px', marginTop: 8, lineHeight: 1.4 }}>{row.note}</div>}
+      {msg && <div style={{ fontSize: 12, color: '#B45309', marginTop: 6 }}>{msg}</div>}
     </div>
   );
 }
 
-export function PickerResults({ q, rows }: { q: PickerQuery; rows: PickerRow[] }) {
-  const [more, setMore] = useState(false);
-  const main = rows.filter((r) => r.tier === 'main');
-  const extra = rows.filter((r) => r.tier === 'more');
-  const party = `${q.adults} ${q.adults === 1 ? 'adult' : 'adults'}${q.kids ? `, ${q.kids} ${q.kids === 1 ? 'child' : 'children'}` : ''}`;
+// Compact line inside the amber (second boat) or grey (full, waitlist) box.
+function BoxLine({ q, row, kind }: { q: PickerQuery; row: PickerRow; kind: 'add' | 'full' }) {
+  const [form, setForm] = useState(false);
+  const [sent, setSent] = useState(false);
   return (
-    <div style={{ border: `1px solid ${C.line}`, borderRadius: 12, overflow: 'hidden', background: 'white' }}>
-      <div style={{ padding: '10px 14px', background: C.teal, color: 'white', fontWeight: 600, fontSize: 14 }}>
-        {main.length ? `Open for ${party}` : `Nothing online for ${party}`}
+    <div style={{ padding: '8px 0', borderTop: '1px solid rgba(0,0,0,.07)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+        <span style={{ fontSize: 13, color: C.text }}><b>{fmtDay(row.day)} {fmtTime(row.start)}</b> {row.tour.replace(/ (Eco-)?Cruise$| Excursion$/, '')}</span>
+        {kind === 'add'
+          ? <a href={PHONE_TEL} style={{ ...btn('white', C.teal, C.teal), textDecoration: 'none', padding: '6px 10px' }}>Call to book</a>
+          : !sent && <button type="button" onClick={() => setForm(!form)} style={{ ...btn('white', '#55636A', '#9AA8AE'), padding: '6px 10px' }}>Join waitlist</button>}
       </div>
-      {!main.length && (
-        <div style={{ padding: '10px 14px', fontSize: 13, color: C.muted, lineHeight: 1.5 }}>
-          Try other dates, or call <a href={PHONE_TEL} style={{ color: C.teal, fontWeight: 600 }}>{PHONE}</a> (8 AM to 6 PM). We can often make room.
-        </div>
+      {kind === 'add' && !sent && <button type="button" onClick={() => setForm(!form)} style={{ background: 'none', border: 'none', color: C.teal, fontSize: 12, textDecoration: 'underline', cursor: 'pointer', padding: '4px 0 0', float: 'right' }}>or have us call you</button>}
+      <div style={{ clear: 'both' }} />
+      {sent && <div style={{ fontSize: 12, color: C.teal, marginTop: 4, fontWeight: 700 }}>{kind === 'full' ? "You're on the waitlist. We'll let you know if seats open up." : "Got it. We'll call you back (8 AM to 6 PM)."}</div>}
+      {form && !sent && <ContactForm q={q} row={row} label={kind === 'full' ? 'Join waitlist' : 'Call me back'} onDone={() => setSent(true)} />}
+    </div>
+  );
+}
+
+const Box = ({ tone, title, sub, children }: { tone: 'amber' | 'grey'; title: string; sub: string; children: ReactNode }) => (
+  <div style={{ borderRadius: 12, padding: '10px 12px', margin: '2px 0 8px', background: tone === 'amber' ? C.amber : C.grey, border: `1px solid ${tone === 'amber' ? C.amberLine : C.greyLine}` }}>
+    <div style={{ fontWeight: 700, fontSize: 13.5, color: C.text }}>{title}</div>
+    <div style={{ fontSize: 12.5, color: C.muted, margin: '3px 0 4px', lineHeight: 1.35 }}>{sub}</div>
+    {children}
+  </div>
+);
+
+function Section({ q, kind, rows }: { q: PickerQuery; kind: 'kayak' | 'boat'; rows: PickerRow[] }) {
+  const cards = rows.filter((r) => ['going', 'open', 'call'].includes(statusOf(r)));
+  const add = rows.filter((r) => statusOf(r) === 'add_boat');
+  const full = rows.filter((r) => statusOf(r) === 'full');
+  if (!rows.length) return null;
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', margin: '12px 0 6px' }}>
+        <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', color: C.teal }}>{kind === 'kayak' ? '🛶 Kayak tours' : '⛴ Boat tours'}</span>
+        <span style={{ fontSize: 11.5, color: C.muted }}>{kind === 'kayak' ? 'guided paddle, about 2.5 hrs' : 'covered boat, up to 6 guests'}</span>
+      </div>
+      {cards.map((r) => <BookCard key={`${r.day}${r.start}${r.availability_pk}`} q={q} row={r} />)}
+      {add.length > 0 && (
+        <Box tone="amber" title="We can add a boat for your group" sub="These times need our second boat. Call and we can book it right away.">
+          {add.map((r) => <BoxLine key={`a${r.day}${r.start}${r.availability_pk}`} q={q} row={r} kind="add" />)}
+        </Box>
       )}
-      {main.map((r) => <Row key={`${r.day}${r.start}${r.availability_pk}`} q={q} row={r} />)}
-      {extra.length > 0 && (
-        <div style={{ borderTop: `1px solid ${C.line}` }}>
-          <button type="button" onClick={() => setMore(!more)} style={{ width: '100%', padding: '9px 14px', background: C.soft, border: 'none', textAlign: 'left', fontSize: 13, fontWeight: 600, color: C.teal, cursor: 'pointer' }}>
-            {more ? '▾' : '▸'} Want a different boat trip? {extra.length} more with a call or waitlist
-          </button>
-          {more && extra.map((r) => <Row key={`m${r.day}${r.start}${r.availability_pk}`} q={q} row={r} />)}
-        </div>
+      {full.length > 0 && (
+        <Box tone="grey" title="Full for your group" sub="Join the waitlist and we'll let you know if seats open up.">
+          {full.map((r) => <BoxLine key={`f${r.day}${r.start}${r.availability_pk}`} q={q} row={r} kind="full" />)}
+        </Box>
       )}
+    </div>
+  );
+}
+
+export function PickerResults({ q, rows, nearby = [], onDay }: { q: PickerQuery; rows: PickerRow[]; nearby?: NearbyDay[]; onDay?: (day: string) => void }) {
+  const party = `${q.adults} ${q.adults === 1 ? 'adult' : 'adults'}${q.kids ? `, ${q.kids} ${q.kids === 1 ? 'child' : 'children'}` : ''}`;
+  const when = q.from === q.to ? fmtDay(q.from) : `${fmtDay(q.from)} to ${fmtDay(q.to)}`;
+  const kinds = q.type === 'both' ? 'Kayak + Boat' : q.type === 'kayak' ? 'Kayak' : 'Boat';
+  const bookable = rows.some((r) => r.action === 'book');
+  return (
+    <div style={{ background: C.soft, border: `1px solid ${C.line}`, borderRadius: 12, padding: '10px 12px 12px' }}>
+      <div style={{ fontSize: 13, color: C.muted }}>{when} · {party} · {kinds}{q.private ? ' · private' : ''}</div>
+      {!bookable && (
+        <Box tone="grey" title={q.from === q.to ? `${fmtDay(q.from)} is full online` : 'Nothing open online for those dates'}
+          sub={nearby.length ? 'These nearby days still have room:' : 'Try other dates, or call us. We can often make room.'}>
+          {nearby.map((d) => (
+            <button key={d.day} type="button" onClick={() => onDay && onDay(d.day)}
+              style={{ display: 'block', width: '100%', textAlign: 'left', background: 'white', border: '1px dashed #9CC2D0', borderRadius: 10, padding: '9px 12px', fontSize: 13, margin: '6px 0 0', cursor: 'pointer', color: C.text }}>
+              <b>{fmtDay(d.day)}</b> · {[d.kayak ? `${d.kayak} kayak` : '', d.boat ? `${d.boat} boat` : ''].filter(Boolean).join(', ')} {d.kayak + d.boat === 1 ? 'trip' : 'trips'} open <span style={{ color: C.teal, fontWeight: 700 }}>Show ›</span>
+            </button>
+          ))}
+        </Box>
+      )}
+      <Section q={q} kind="kayak" rows={rows.filter((r) => r.kind === 'kayak')} />
+      <Section q={q} kind="boat" rows={rows.filter((r) => r.kind === 'boat')} />
+      <div style={{ fontSize: 12.5, color: C.muted, textAlign: 'center', marginTop: 10, lineHeight: 1.4 }}>
+        Bigger group, or a different time? Call <a href={PHONE_TEL} style={{ color: C.teal, fontWeight: 700 }}>{PHONE}</a>.<br />We can often make room by phone.
+      </div>
     </div>
   );
 }
