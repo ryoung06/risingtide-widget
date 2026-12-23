@@ -80,7 +80,10 @@ function TripRow({ q, row, first }: { q: PickerQuery; row: PickerRow; first: boo
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const photo = getTourPhoto(row.tour);
+  const isFull = statusOf(row) === 'full';
   const isCall = row.action !== 'book';
+  const [form, setForm] = useState(false);
+  const [sent, setSent] = useState<string | false>(false);
   const book = async () => {
     // Open the tab now (inside the tap) so phones don't block it, then point it at FareHarbor.
     const w = window.open('', '_blank');
@@ -99,12 +102,16 @@ function TripRow({ q, row, first }: { q: PickerQuery; row: PickerRow; first: boo
         <div style={{ flex: 1, minWidth: 0 }}>
           <Tag r={row} />
           <div style={{ fontWeight: 700, fontSize: 14, color: C.text, lineHeight: 1.2 }}>{row.tour}</div>
-          {row.seats_left != null && <div style={{ fontSize: 12.5, marginTop: 3, fontWeight: 700, color: row.seats_left <= 3 ? '#B45309' : C.muted }}>{seatsText(row.seats_left)}</div>}
+          {isFull ? <div style={{ fontSize: 12.5, marginTop: 3, fontWeight: 700, color: C.muted }}>{row.seats_left ? `${seatsText(row.seats_left)} (not enough for your group)` : 'Sold out'}</div>
+            : row.seats_left != null && <div style={{ fontSize: 12.5, marginTop: 3, fontWeight: 700, color: row.seats_left <= 3 ? '#B45309' : C.muted }}>{seatsText(row.seats_left)}</div>}
         </div>
-        {isCall ? <a href={PHONE_TEL} style={{ ...btn(C.teal), textDecoration: 'none' }}>Call</a>
+        {isFull ? (!sent && <button type="button" onClick={() => setForm(!form)} style={{ ...btn('white', '#55636A', '#9AA8AE'), padding: '6px 10px' }}>Join waitlist</button>)
+          : isCall ? <a href={PHONE_TEL} style={{ ...btn(C.teal), textDecoration: 'none' }}>Call</a>
           : <button type="button" onClick={book} disabled={busy} style={btn(C.teal)}>{busy ? '…' : 'Book'}</button>}
       </div>
-      {row.note && <div style={{ fontSize: 12.5, color: '#36505A', background: '#EEF6F8', borderRadius: 8, padding: '7px 9px', marginTop: 8, lineHeight: 1.4 }}>{row.note}</div>}
+      {isFull && sent && <div style={{ fontSize: 12, color: C.teal, marginTop: 6, fontWeight: 700 }}>{sent === 'sms' ? "You're on the waitlist. We'll text you a booking link if a seat opens." : sent === 'email' ? "You're on the waitlist. We'll email you a booking link if a seat opens." : "You're on the waitlist. We'll let you know if seats open up."}</div>}
+      {isFull && form && !sent && <ContactForm q={q} row={row} label="Join waitlist" onDone={(how) => setSent(how || 'yes')} />}
+      {!isFull && row.note && <div style={{ fontSize: 12.5, color: '#36505A', background: '#EEF6F8', borderRadius: 8, padding: '7px 9px', marginTop: 8, lineHeight: 1.4 }}>{row.note}</div>}
       {msg && <div style={{ fontSize: 12, color: '#B45309', marginTop: 6 }}>{msg}</div>}
     </div>
   );
@@ -113,9 +120,10 @@ function TripRow({ q, row, first }: { q: PickerQuery; row: PickerRow; first: boo
 // One card per launch time; every trip leaving at that time is listed inside it.
 function TimeGroup({ q, rows }: { q: PickerQuery; rows: PickerRow[] }) {
   const pick = rows.some((r) => r.pick);
+  const allFull = rows.every((r) => statusOf(r) === 'full');
   const [t, ap] = fmtTime(rows[0].start).split(' ');
   return (
-    <div style={{ display: 'flex', gap: 10, background: 'white', border: pick ? `2px solid ${C.teal}` : `1px solid ${C.line}`, borderRadius: 12, padding: 10, margin: '0 0 8px', boxShadow: pick ? '0 2px 8px rgba(21,111,140,.15)' : 'none' }}>
+    <div style={{ display: 'flex', gap: 10, background: allFull ? C.grey : 'white', border: pick ? `2px solid ${C.teal}` : allFull ? `1px dashed ${C.greyLine}` : `1px solid ${C.line}`, borderRadius: 12, padding: 10, margin: '0 0 8px', boxShadow: pick ? '0 2px 8px rgba(21,111,140,.15)' : 'none' }}>
       <div style={{ flex: 'none', width: 62, alignSelf: 'flex-start', textAlign: 'center', background: '#EEF6F8', borderRadius: 8, padding: '6px 2px' }}>
         <div style={{ fontSize: 17, fontWeight: 800, color: C.teal, lineHeight: 1 }}>{t}</div>
         <div style={{ fontSize: 11, fontWeight: 700, color: C.teal, marginTop: 2 }}>{ap}</div>
@@ -159,10 +167,10 @@ const Box = ({ tone, title, sub, children }: { tone: 'amber' | 'grey'; title: st
 const byTime = (x: PickerRow, y: PickerRow) => x.day.localeCompare(y.day) || x.start.localeCompare(y.start) || (x.pick ? -1 : y.pick ? 1 : 0);
 
 function Section({ q, kind, rows, showFull }: { q: PickerQuery; kind: 'kayak' | 'boat'; rows: PickerRow[]; showFull: boolean }) {
-  const cards = rows.filter((r) => ['going', 'open', 'call'].includes(statusOf(r))).sort(byTime);
+  // Sold-out trips sit in time order among the others (grey), so they are easy to find.
+  const cards = rows.filter((r) => ['going', 'open', 'call'].includes(statusOf(r)) || (showFull && statusOf(r) === 'full')).sort(byTime);
   const add = rows.filter((r) => statusOf(r) === 'add_boat').sort(byTime);
-  const full = rows.filter((r) => statusOf(r) === 'full').sort(byTime);
-  if (!cards.length && !add.length && !(showFull && full.length)) return null;
+  if (!cards.length && !add.length) return null;
   const groups: PickerRow[][] = [];
   for (const r of cards) {
     const g = groups[groups.length - 1];
@@ -180,11 +188,6 @@ function Section({ q, kind, rows, showFull }: { q: PickerQuery; kind: 'kayak' | 
           {add.map((r) => <BoxLine key={`a${r.day}${r.start}${r.availability_pk}`} q={q} row={r} kind="add" />)}
         </Box>
       )}
-      {showFull && full.length > 0 && (
-        <Box tone="grey" title="Sold out or full for your group" sub="Join the waitlist and we'll let you know if seats open up.">
-          {full.map((r) => <BoxLine key={`f${r.day}${r.start}${r.availability_pk}`} q={q} row={r} kind="full" />)}
-        </Box>
-      )}
     </div>
   );
 }
@@ -196,6 +199,7 @@ export function PickerResults({ q, rows, nearby = [], onDay }: { q: PickerQuery;
   const bookable = rows.some((r) => r.action === 'book');
   const fullCount = rows.filter((r) => statusOf(r) === 'full').length;
   const [showFull, setShowFull] = useState(!bookable);
+  const days = [...new Set(rows.map((r) => r.day))].sort();
   return (
     <div style={{ background: C.soft, border: `1px solid ${C.line}`, borderRadius: 12, padding: '10px 12px 12px' }}>
       <div style={{ fontSize: 13, color: C.muted }}>{when} · {party} · {kinds}{q.private ? ' · private' : ''}</div>
@@ -216,8 +220,22 @@ export function PickerResults({ q, rows, nearby = [], onDay }: { q: PickerQuery;
           Show sold-out trips ({fullCount}) to join the waitlist
         </label>
       )}
-      <Section q={q} kind="kayak" rows={rows.filter((r) => r.kind === 'kayak')} showFull={showFull} />
-      <Section q={q} kind="boat" rows={rows.filter((r) => r.kind === 'boat')} showFull={showFull} />
+      {days.map((day) => {
+        const dayRows = rows.filter((r) => r.day === day);
+        const shown = dayRows.some((r) => statusOf(r) !== 'full' || showFull);
+        if (!shown) return null;
+        return (
+          <div key={day}>
+            {days.length > 1 && (
+              <div style={{ margin: '16px -12px 0', padding: '7px 12px', background: C.teal, color: 'white', fontWeight: 800, fontSize: 14, letterSpacing: '.02em' }}>
+                {new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' })}
+              </div>
+            )}
+            <Section q={q} kind="kayak" rows={dayRows.filter((r) => r.kind === 'kayak')} showFull={showFull} />
+            <Section q={q} kind="boat" rows={dayRows.filter((r) => r.kind === 'boat')} showFull={showFull} />
+          </div>
+        );
+      })}
       <div style={{ fontSize: 12.5, color: C.muted, textAlign: 'center', marginTop: 10, lineHeight: 1.4 }}>
         Bigger group, or a different time? Call <a href={PHONE_TEL} style={{ color: C.teal, fontWeight: 700 }}>{PHONE}</a>.<br />We can often make room by phone.
       </div>
