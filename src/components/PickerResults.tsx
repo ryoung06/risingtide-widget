@@ -201,7 +201,7 @@ function Section({ q, kind, rows, showFull }: { q: PickerQuery; kind: 'kayak' | 
   );
 }
 
-export function PickerResults({ q, rows, nearby = [], onDay }: { q: PickerQuery; rows: PickerRow[]; nearby?: NearbyDay[]; onDay?: (day: string) => void }) {
+export function PickerResults({ q, rows, nearby = [], onDay, onBack }: { q: PickerQuery; rows: PickerRow[]; nearby?: NearbyDay[]; onDay?: (day: string) => void; onBack?: () => void }) {
   const party = `${q.adults} ${q.adults === 1 ? 'adult' : 'adults'}${q.kids ? `, ${q.kids} ${q.kids === 1 ? 'child' : 'children'}` : ''}`;
   const when = q.from === q.to ? fmtDay(q.from) : `${fmtDay(q.from)} to ${fmtDay(q.to)}`;
   const kinds = q.type === 'both' ? 'Kayak + Boat' : q.type === 'kayak' ? 'Kayak' : 'Boat';
@@ -219,7 +219,10 @@ export function PickerResults({ q, rows, nearby = [], onDay }: { q: PickerQuery;
   );
   return (
     <div style={{ background: C.soft, border: `1px solid ${C.line}`, borderRadius: 12, padding: '10px 12px 12px' }}>
-      <div style={{ fontSize: 13, color: C.muted }}>{when} · {party} · {kinds}{q.private ? ' · private' : ''}</div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        {onBack && <button type="button" onClick={onBack} aria-label="Back" style={{ background: 'white', border: `1px solid ${C.line}`, borderRadius: 8, padding: '4px 10px', fontSize: 13, fontWeight: 700, color: C.teal, cursor: 'pointer', flex: 'none' }}>‹ Back</button>}
+        <div style={{ fontSize: 13, color: C.muted }}>{when} · {party} · {kinds}{q.private ? ' · private' : ''}</div>
+      </div>
       {!bookable && (
         <Box tone="grey" title={q.from === q.to ? `${fmtDay(q.from)} is full online` : 'Nothing open online for those dates'}
           sub={nearby.length ? 'These nearby days still have room:' : 'Try other dates, or call us. We can often make room.'}>
