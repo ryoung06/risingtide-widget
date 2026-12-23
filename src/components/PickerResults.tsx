@@ -15,6 +15,14 @@ const fmtTime = (hhmm: string) => {
 const dt = (ymd: string) => new Date(`${ymd}T12:00:00Z`);
 const fmtDay = (ymd: string, o: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric' }) => dt(ymd).toLocaleDateString('en-US', { timeZone: 'UTC', ...o });
 const addDays = (ymd: string, n: number) => new Date(dt(ymd).getTime() + n * 864e5).toISOString().slice(0, 10);
+// Same clean type as the mockups, whatever font the chat window uses.
+const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif';
+const CSS = `.rtp{font-family:${FONT};-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;letter-spacing:0}
+.rtp button,.rtp input,.rtp a{font-family:inherit}
+.rtp-row{border-radius:8px;transition:background .12s}
+.rtp-row:hover{background:#EAF4F7}.rtp-row:active{background:#DDEEF3}
+.rtp-row:hover .rtp-go{color:${'#156F8C'};transform:translateX(2px)}
+.rtp-go{display:inline-block;transition:transform .12s,color .12s}`;
 const btn = (bg: string, fg = 'white', border = bg) => ({
   padding: '8px 14px', background: bg, color: fg, border: `1.5px solid ${border}`, borderRadius: 8, fontWeight: 700, fontSize: 13.5, cursor: 'pointer', whiteSpace: 'nowrap' as const, textDecoration: 'none', display: 'inline-block', textAlign: 'center' as const,
 });
@@ -171,8 +179,9 @@ function Row({ q, row, icon, onOpen, first }: { q: PickerQuery; row: PickerRow; 
     : s === 'full' ? <span style={btn('white', C.faint, '#C9D2D6')}>Waitlist</span>
     : <span style={btn('white', '#9A5B00', '#F0A73A')}>Call</span>;
   return (
-    <button type="button" onClick={onOpen}
-      style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', background: 'none', border: 'none', borderTop: first ? 'none' : `1px solid ${C.line}`, padding: '11px 2px', cursor: 'pointer', textAlign: 'left', font: 'inherit' }}>
+    <div style={{ borderTop: first ? 'none' : `1px solid ${C.line}`, padding: '3px 0' }}>
+    <button type="button" onClick={onOpen} className="rtp-row" aria-label={`${row.tour}, ${fmtTime(row.start)}: details`}
+      style={{ display: 'flex', alignItems: 'center', gap: 8, width: 'calc(100% + 12px)', margin: '0 -6px', background: 'none', border: 'none', padding: '8px 6px', cursor: 'pointer', textAlign: 'left', font: 'inherit' }}>
       <div style={{ flex: 'none', width: 54, color: dim ? '#9DB9C3' : C.teal }}>
         <div style={{ fontSize: 17, fontWeight: 800, lineHeight: 1 }}>{t}</div>
         <div style={{ fontSize: 11, fontWeight: 700, marginTop: 2 }}>{ap}</div>
@@ -181,8 +190,10 @@ function Row({ q, row, icon, onOpen, first }: { q: PickerQuery; row: PickerRow; 
         <div style={{ fontWeight: 700, fontSize: 14.5, color: dim ? C.faint : C.text, lineHeight: 1.25 }}>{icon ? (row.kind === 'kayak' ? '🛶 ' : '⛴ ') : ''}{shortName(row.tour)}</div>
         <div style={{ fontSize: 12.5, marginTop: 2, color: C.faint }}>{sub}</div>
       </div>
+      <span className="rtp-go" aria-hidden="true" style={{ color: '#B3C0C5', fontSize: 20, fontWeight: 400, lineHeight: 1, flex: 'none', marginRight: -2 }}>›</span>
       {action}
     </button>
+    </div>
   );
 }
 
@@ -219,7 +230,8 @@ export function PickerResults({ q, rows, nearby = [], others = [], rental = null
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
   const fullTitle = (d: string) => (d === today && !rows.some((r) => r.day === d) ? "No more trips today" : `${fmtDay(d)} is full online`);
   return (
-    <div style={{ background: C.soft, border: `1px solid ${C.line}`, borderRadius: 14, padding: '10px 12px 12px' }}>
+    <div className="rtp" style={{ background: C.soft, border: `1px solid ${C.line}`, borderRadius: 14, padding: '10px 12px 12px' }}>
+      <style>{CSS}</style>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         {onBack && <button type="button" onClick={onBack} aria-label="Back" style={{ background: 'white', border: `1px solid ${C.line}`, borderRadius: 8, padding: '5px 10px', fontSize: 13, fontWeight: 700, color: C.teal, cursor: 'pointer', flex: 'none' }}>‹ Back</button>}
         <div style={{ flex: 1, fontSize: 13, color: C.muted, lineHeight: 1.3 }}>{when} · {partyText(q)} · {kinds}{q.private ? ' · private' : ''}</div>
@@ -274,6 +286,7 @@ export function PickerResults({ q, rows, nearby = [], others = [], rental = null
 
       {list.length > 0 && (
         <div style={card}>
+          <div style={{ fontSize: 11.5, color: C.faint, padding: '7px 0 1px' }}>Tap a trip for photos, total price and where to meet</div>
           {list.map((r, i) => <Row key={r.availability_pk} q={q} row={r} icon={q.type === 'both' && only === 'all'} first={i === 0} onOpen={() => setOpen(r)} />)}
         </div>
       )}
