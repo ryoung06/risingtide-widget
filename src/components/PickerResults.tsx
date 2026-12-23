@@ -1,31 +1,33 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { getTourPhoto } from '../data/tourPhotos';
-import { bookingLink, joinWaitlist, PHONE, PHONE_TEL, type NearbyDay, type PickerQuery, type PickerRow } from '../lib/hub';
+import { bookingLink, joinWaitlist, PHONE, PHONE_TEL, type LinkAnswer, type NearbyDay, type OtherTrips, type PickerQuery, type PickerRow, type Rental } from '../lib/hub';
 
-// Ryan 2026-12-23: kayak and boat sections, a status tag on every trip, "Our pick" on the trip
-// we most want filled, seats left on everything, second-boat offers in an amber box, full boat
-// trips as "join the waitlist for cancellations", and never a dead end (nearby days + call).
-const C = { teal: '#156F8C', line: '#E0E7EA', soft: '#F7F9FA', text: '#1F2D33', muted: '#5B6B72', amber: '#FFF7E8', amberLine: '#F1D39A', grey: '#F1F3F4', greyLine: '#D6DCDF' };
+// Layout C (Ryan 2026-12-23): one clean time list for every search. The day strip shows only for
+// date ranges and the Kayak/Boat switch only when both were picked. Tapping a trip opens a details
+// box (bigger photo, time, seats, price for the party, where to meet, one button). No "Our pick".
+// When nothing fits: nearby days, the other trip type if it has room, sold-out trips to join the
+// waitlist, and a rental suggestion.
+const C = { teal: '#156F8C', line: '#E0E7EA', soft: '#F7F9FA', text: '#1F2D33', muted: '#5B6B72', faint: '#8A989E', amber: '#FFF7E8', amberLine: '#F1D39A', orange: '#B45309' };
 const fmtTime = (hhmm: string) => {
   const [h, m] = hhmm.split(':').map(Number);
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 };
-const fmtDay = (ymd: string) => new Date(ymd + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+const dt = (ymd: string) => new Date(`${ymd}T12:00:00Z`);
+const fmtDay = (ymd: string, o: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric' }) => dt(ymd).toLocaleDateString('en-US', { timeZone: 'UTC', ...o });
+const addDays = (ymd: string, n: number) => new Date(dt(ymd).getTime() + n * 864e5).toISOString().slice(0, 10);
 const btn = (bg: string, fg = 'white', border = bg) => ({
-  padding: '8px 13px', background: bg, color: fg, border: `1.5px solid ${border}`, borderRadius: 8, fontWeight: 700, fontSize: 13, cursor: 'pointer', whiteSpace: 'nowrap' as const,
+  padding: '8px 14px', background: bg, color: fg, border: `1.5px solid ${border}`, borderRadius: 8, fontWeight: 700, fontSize: 13.5, cursor: 'pointer', whiteSpace: 'nowrap' as const, textDecoration: 'none', display: 'inline-block', textAlign: 'center' as const,
 });
-const input = { width: '100%', padding: '7px 9px', border: `1px solid ${C.line}`, borderRadius: 6, fontSize: 14, boxSizing: 'border-box' as const };
-const seatsText = (n: number | null) => (n == null ? '' : `${n} ${n === 1 ? 'seat' : 'seats'} left`);
+const input = { width: '100%', padding: '9px 10px', border: `1px solid ${C.line}`, borderRadius: 8, fontSize: 14, boxSizing: 'border-box' as const };
 const statusOf = (r: PickerRow) => r.status || (r.action === 'book' ? 'open' : r.action === 'waitlist' ? 'full' : 'call');
-
-function Tag({ r }: { r: PickerRow }) {
-  const s = statusOf(r);
-  const [text, bg, fg] = r.pick ? ['Our pick', C.teal, 'white']
-    : s === 'going' || s === 'open' ? ['Book online', '#E3F2EC', '#1F7A55']
-    : s === 'call' || s === 'add_boat' ? [s === 'add_boat' ? 'Second boat' : 'Call to book', '#FFF1D6', '#9A5B00']
-    : ['Waitlist', '#ECEFF1', '#55636A'];
-  return <span style={{ display: 'inline-block', fontSize: 11, fontWeight: 700, padding: '2px 7px', borderRadius: 999, background: bg, color: fg, marginBottom: 3 }}>{text}</span>;
-}
+const shortName = (t: string) => t.replace(/ Kayak Tour$| (Eco-)?Cruise$| Excursion$/, '').replace(/ and /, ' & ');
+const partyText = (q: PickerQuery) => `${q.adults} ${q.adults === 1 ? 'adult' : 'adults'}${q.kids ? `, ${q.kids} ${q.kids === 1 ? 'child' : 'children'}` : ''}`;
+const priceLine = (r: PickerRow) => (r.price ? (r.kind === 'kayak' && r.price_child ? `$${r.price} / $${r.price_child} child` : `$${r.price}`) : '');
+const total = (q: PickerQuery, r: PickerRow) => {
+  if (!r.price) return null;
+  if (r.kind === 'boat' && q.private) return null; // private rates are quoted at checkout
+  return q.adults * r.price + q.kids * (r.price_child ?? r.price);
+};
 
 type How = 'sms' | 'email' | '';
 function ContactForm({ q, row, label, mode, onDone }: { q: PickerQuery; row: PickerRow; label: string; mode: 'waitlist' | 'callback'; onDone: (how: How) => void }) {
@@ -53,217 +55,240 @@ function ContactForm({ q, row, label, mode, onDone }: { q: PickerQuery; row: Pic
   };
   const pill = (v: 'sms' | 'email', text: string) => (
     <button type="button" aria-pressed={how === v} onClick={() => setHow(v)}
-      style={{ flex: 1, padding: '7px 6px', fontSize: 13, fontWeight: 700, borderRadius: 8, cursor: 'pointer', border: `1px solid ${how === v ? C.teal : C.line}`, background: how === v ? '#EEF6F8' : 'white', color: how === v ? C.teal : C.muted }}>{text}</button>
+      style={{ flex: 1, padding: '9px 6px', fontSize: 13.5, fontWeight: 700, borderRadius: 8, cursor: 'pointer', border: `1.5px solid ${how === v ? C.teal : C.line}`, background: how === v ? '#EEF6F8' : 'white', color: how === v ? C.teal : C.muted }}>{text}</button>
   );
   return (
-    <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+    <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 7 }}>
       <input placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} style={input} />
       <input placeholder="Phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} style={input} />
       <input placeholder="Email (if no phone)" type="email" value={email} onChange={(e) => setEmail(e.target.value)} style={input} />
       <input tabIndex={-1} autoComplete="off" aria-hidden="true" value={hp} onChange={(e) => setHp(e.target.value)} style={{ position: 'absolute', left: -9999, width: 1, height: 1 }} />
       {waitlist && (
-        <div style={{ background: '#F6FAFB', border: `1px solid ${C.line}`, borderRadius: 8, padding: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div style={{ fontSize: 12.5, fontWeight: 700, color: C.text }}>{add ? 'When it opens, how should we tell you?' : 'If a seat opens, how should we tell you?'}</div>
+        <>
+          <div style={{ fontSize: 12.5, fontWeight: 700, color: C.text, marginTop: 2 }}>{add ? 'When it opens, how should we tell you?' : 'If a seat opens, how should we tell you?'}</div>
           <div style={{ display: 'flex', gap: 6 }}>{pill('sms', 'Text me')}{pill('email', 'Email me')}</div>
-          <label style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 11.5, color: '#36505A', lineHeight: 1.35, cursor: 'pointer' }}>
+          <label style={{ display: 'flex', gap: 7, alignItems: 'flex-start', fontSize: 11.5, color: '#36505A', lineHeight: 1.35, cursor: 'pointer' }}>
             <input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} style={{ marginTop: 2 }} />
             <span>Yes, {how === 'sms' ? 'text' : 'email'} me a booking link if {add ? 'this trip opens online' : 'a seat opens on this trip'}. {how === 'sms' ? 'Msg & data rates may apply. Reply STOP to opt out.' : 'Only about this trip.'}</span>
           </label>
-        </div>
+        </>
       )}
       {state === 'error' && <div style={{ fontSize: 12, color: '#B91C1C' }}>{err}</div>}
-      <button type="button" onClick={send} disabled={state === 'sending'} style={btn(C.teal)}>{state === 'sending' ? 'Sending…' : label}</button>
+      <button type="button" onClick={send} disabled={state === 'sending'} style={{ ...btn(C.teal), padding: '11px 14px', fontSize: 15 }}>{state === 'sending' ? 'Sending…' : label}</button>
     </div>
   );
 }
 
-function TripRow({ q, row, first }: { q: PickerQuery; row: PickerRow; first: boolean }) {
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-  const photo = getTourPhoto(row.tour);
-  const isFull = statusOf(row) === 'full';
-  const isAdd = statusOf(row) === 'add_boat';
-  const isCall = row.action !== 'book';
-  const [form, setForm] = useState<false | 'waitlist' | 'callback'>(false);
+const doneText = (row: PickerRow, sent: string) => {
+  const add = statusOf(row) === 'add_boat';
+  if (sent === 'callback') return "Got it. We'll call you back (8 AM to 6 PM).";
+  const via = sent === 'sms' ? 'text you a booking link' : sent === 'email' ? 'email you a booking link' : 'let you know';
+  return add ? `You're on the list. We'll ${via} when it opens online.` : `You're on the waitlist. We'll ${via} if a seat opens.`;
+};
+
+// The details box: opens on any row tap. Re-checks the trip live on FareHarbor, so the
+// Book button is a plain link (no pop-up blocking) and the seats are current.
+function Details({ q, row, onClose }: { q: PickerQuery; row: PickerRow; onClose: () => void }) {
+  const s0 = statusOf(row);
+  const [live, setLive] = useState<LinkAnswer | null>(null);
+  const [form, setForm] = useState<false | 'waitlist' | 'callback'>(s0 === 'full' ? 'waitlist' : false);
+  // A seat opened since the list loaded: offer the booking instead of the waitlist.
+  const s = s0 === 'full' && live?.ok && live.url ? 'open' : s0;
+  if (s !== s0 && form === 'waitlist') setForm(false);
   const [sent, setSent] = useState<string | false>(false);
-  const book = async () => {
-    // Open the tab now (inside the tap) so phones don't block it, then point it at FareHarbor.
-    const w = window.open('', '_blank');
-    setBusy(true); setMsg(null);
-    try {
-      const r = await bookingLink(q, row);
-      if (r.ok && r.url) { if (w) w.location.href = r.url; else window.location.href = r.url; }
-      else { if (w) w.close(); setMsg(r.reason === 'no_longer_fits' ? 'That time just filled up. Call us and we will find you a spot.' : `Please call ${PHONE} to book this one for your group.`); }
-    } catch { if (w) w.close(); setMsg(`Could not reach FareHarbor. Please call ${PHONE}.`); }
-    setBusy(false);
-  };
+  useEffect(() => {
+    let on = true;
+    bookingLink(q, row).then((r) => on && setLive(r)).catch(() => on && setLive({ ok: false, reason: 'fareharbor_unreachable' }));
+    return () => { on = false; };
+  }, [q, row]);
+  const d = live?.details;
+  const photo = getTourPhoto(row.tour);
+  const seats = live?.seats_left ?? row.seats_left;
+  const sum = total(q, row);
+  const filled = s !== 'full' && s !== 'add_boat' && live && !live.ok && live.reason === 'no_longer_fits';
+  const sub = row.kind === 'kayak' ? `Guided paddle${row.length ? ` · about ${row.length}` : ''}` : `Covered boat${row.length ? ` · ${row.length}` : ''} · up to 6 guests`;
+  const line = (k: string, v: ReactNode, color = C.text) => (
+    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '9px 0', borderTop: `1px solid ${C.line}`, fontSize: 14 }}>
+      <span style={{ color: C.muted }}>{k}</span><span style={{ fontWeight: 700, color, textAlign: 'right' }}>{v}</span>
+    </div>
+  );
   return (
-    <div style={{ padding: first ? 0 : '8px 0 0', marginTop: first ? 0 : 8, borderTop: first ? 'none' : `1px solid ${C.line}` }}>
-      <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-        {photo && <img src={photo} alt="" loading="lazy" style={{ width: 46, height: 46, objectFit: 'cover', borderRadius: 8, flex: 'none' }} />}
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <Tag r={row} />
-          <div style={{ fontWeight: 700, fontSize: 14, color: C.text, lineHeight: 1.2 }}>{row.tour}</div>
-          {isAdd ? <div style={{ fontSize: 12.5, marginTop: 3, fontWeight: 700, color: '#92400E' }}>Not open online yet</div>
-            : isFull ? <div style={{ fontSize: 12.5, marginTop: 3, fontWeight: 700, color: C.muted }}>{row.seats_left ? `${seatsText(row.seats_left)} (not enough for your group)` : 'Sold out'}</div>
-            : row.seats_left != null && <div style={{ fontSize: 12.5, marginTop: 3, fontWeight: 700, color: row.seats_left <= 3 ? '#B45309' : C.muted }}>{seatsText(row.seats_left)}</div>}
+    <div role="dialog" aria-modal="true" aria-label={row.tour} onClick={onClose}
+      style={{ position: 'fixed', inset: 0, zIndex: 2147483000, background: 'rgba(20,35,40,.45)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+      <div onClick={(e) => e.stopPropagation()}
+        style={{ background: 'white', width: '100%', maxWidth: 460, maxHeight: '90%', overflowY: 'auto', borderRadius: '18px 18px 0 0', padding: '10px 16px 18px', boxShadow: '0 -6px 24px rgba(0,0,0,.18)', boxSizing: 'border-box' }}>
+        <div style={{ display: 'flex', justifyContent: 'center', position: 'relative', marginBottom: 8 }}>
+          <div style={{ width: 40, height: 4, borderRadius: 4, background: '#D5DDE0' }} />
+          <button type="button" onClick={onClose} aria-label="Close" style={{ position: 'absolute', right: -6, top: -6, background: 'none', border: 'none', fontSize: 22, color: C.muted, cursor: 'pointer', lineHeight: 1 }}>×</button>
         </div>
-        {isAdd ? <a href={PHONE_TEL} style={{ ...btn(C.teal), textDecoration: 'none' }}>Call</a>
-          : isFull ? (!sent && <button type="button" onClick={() => setForm(form ? false : 'waitlist')} style={{ ...btn('white', '#55636A', '#9AA8AE'), padding: '6px 10px' }}>Join waitlist</button>)
-          : isCall ? <a href={PHONE_TEL} style={{ ...btn(C.teal), textDecoration: 'none' }}>Call</a>
-          : <button type="button" onClick={book} disabled={busy} style={btn(C.teal)}>{busy ? '…' : 'Book'}</button>}
+        {photo && <img src={photo} alt="" style={{ width: '100%', height: 170, objectFit: 'cover', borderRadius: 12, display: 'block', background: '#DCE7EA' }} />}
+        <div style={{ fontSize: 18, fontWeight: 800, color: C.text, marginTop: 10, lineHeight: 1.2 }}>{row.tour}</div>
+        <div style={{ fontSize: 13, color: C.muted, margin: '2px 0 8px' }}>{sub}</div>
+        {line('When', `${fmtDay(row.day)} · ${fmtTime(row.start)}`)}
+        {s === 'add_boat' ? line('Seats', 'Opens when booked by phone', '#92400E')
+          : line('Seats left', s === 'full' || filled ? (seats ? `${seats} (not enough for ${q.adults + q.kids})` : 'Sold out') : seats ?? '', s === 'full' || filled ? C.faint : seats != null && seats <= 3 ? C.orange : C.text)}
+        {row.price ? (sum != null && s !== 'full' ? line(partyText(q), <>${sum}<span style={{ display: 'block', fontSize: 11, fontWeight: 400, color: C.muted }}>{row.kind === 'kayak' ? `$${row.price} adult · $${row.price_child ?? row.price} child` : `$${row.price} per person`}</span></>)
+          : line('Price', row.kind === 'boat' && q.private ? 'Private rate at checkout' : `$${row.price} per person`)) : null}
+        {line('Meet at', d ? (d.place ? (d.directions ? <a href={d.directions} target="_blank" rel="noopener noreferrer" style={{ color: C.teal }}>{d.place}</a> : d.place) : '—') : <span style={{ color: C.faint, fontWeight: 400 }}>Loading…</span>)}
+        {d?.arrive && <div style={{ fontSize: 12, color: C.muted, textAlign: 'right', marginTop: -4 }}>{d.arrive}</div>}
+        {s === 'add_boat' && <div style={{ background: C.amber, border: `1px solid ${C.amberLine}`, color: '#92400E', borderRadius: 10, padding: '9px 11px', fontSize: 13, lineHeight: 1.4, marginTop: 10 }}>This trip runs on our second boat, which isn't open for online booking yet. Call and we can book it for your group.</div>}
+        {(s === 'going' || s === 'open') && row.note && !filled && <div style={{ fontSize: 12.5, color: '#36505A', background: '#EEF6F8', borderRadius: 10, padding: '8px 10px', marginTop: 10, lineHeight: 1.4 }}>{row.note}</div>}
+        {filled && <div style={{ fontSize: 13, color: C.orange, marginTop: 10 }}>That time just filled up. Join the waitlist below, or call us and we will find you a spot.</div>}
+
+        <div style={{ marginTop: 14 }}>
+          {sent ? <div style={{ fontSize: 14, color: C.teal, fontWeight: 700, textAlign: 'center', padding: '8px 0' }}>{doneText(row, sent)}</div>
+            : (s === 'going' || s === 'open') && !filled ? (
+              live?.ok && live.url ? <a href={live.url} target="_blank" rel="noopener" style={{ ...btn(C.teal), display: 'block', padding: '13px', fontSize: 16 }}>Book now</a>
+                : live && !live.ok ? <a href={PHONE_TEL} style={{ ...btn(C.teal), display: 'block', padding: '13px', fontSize: 16 }}>Call {PHONE} to book</a>
+                : <button type="button" disabled style={{ ...btn('#7FB0C1'), display: 'block', width: '100%', padding: '13px', fontSize: 16 }}>Checking seats…</button>
+            ) : s === 'call' || s === 'add_boat' ? (
+              <>
+                <a href={PHONE_TEL} style={{ ...btn(C.teal), display: 'block', padding: '13px', fontSize: 16 }}>Call {PHONE}</a>
+                <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                  {s === 'add_boat' && <button type="button" aria-pressed={form === 'waitlist'} onClick={() => setForm(form === 'waitlist' ? false : 'waitlist')} style={{ ...btn('white', C.text, C.line), flex: 1 }}>Notify me when open</button>}
+                  <button type="button" aria-pressed={form === 'callback'} onClick={() => setForm(form === 'callback' ? false : 'callback')} style={{ ...btn('white', C.text, C.line), flex: 1 }}>Call me back</button>
+                </div>
+              </>
+            ) : null}
+          {!sent && (form || filled) && <ContactForm q={q} row={row} mode={form === 'callback' ? 'callback' : 'waitlist'} label={form === 'callback' ? 'Call me back' : 'Join waitlist'} onDone={(how) => setSent(form === 'callback' ? 'callback' : how || 'yes')} />}
+        </div>
       </div>
-      {isAdd && !sent && (
-        <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
-          <button type="button" onClick={() => setForm(form === 'waitlist' ? false : 'waitlist')} aria-pressed={form === 'waitlist'} style={{ ...btn('white', '#92400E', '#F59E0B'), padding: '6px 4px', flex: 1, minWidth: 0, fontSize: 12.5 }}>Notify me when open</button>
-          <button type="button" onClick={() => setForm(form === 'callback' ? false : 'callback')} aria-pressed={form === 'callback'} style={{ ...btn('white', '#55636A', '#9AA8AE'), padding: '6px 4px', flex: 1, minWidth: 0, fontSize: 12.5 }}>Call me back</button>
-        </div>
-      )}
-      {sent && <div style={{ fontSize: 12, color: C.teal, marginTop: 6, fontWeight: 700 }}>{sent === 'callback' ? "Got it. We'll call you back (8 AM to 6 PM)."
-        : isAdd ? (sent === 'sms' ? "You're on the list. We'll text you a booking link when it opens online." : sent === 'email' ? "You're on the list. We'll email you a booking link when it opens online." : "You're on the list. We'll let you know when it opens.")
-        : sent === 'sms' ? "You're on the waitlist. We'll text you a booking link if a seat opens." : sent === 'email' ? "You're on the waitlist. We'll email you a booking link if a seat opens." : "You're on the waitlist. We'll let you know if seats open up."}</div>}
-      {form && !sent && <ContactForm q={q} row={row} mode={form} label={form === 'callback' ? 'Call me back' : 'Join waitlist'} onDone={(how) => setSent(form === 'callback' ? 'callback' : how || 'yes')} />}
-      {!isFull && !isAdd && row.note && <div style={{ fontSize: 12.5, color: '#36505A', background: '#EEF6F8', borderRadius: 8, padding: '7px 9px', marginTop: 8, lineHeight: 1.4 }}>{row.note}</div>}
-      {msg && <div style={{ fontSize: 12, color: '#B45309', marginTop: 6 }}>{msg}</div>}
     </div>
   );
 }
 
-// One card per launch time; every trip leaving at that time is listed inside it.
-function TimeGroup({ q, rows }: { q: PickerQuery; rows: PickerRow[] }) {
-  const pick = rows.some((r) => r.pick);
-  const allFull = rows.every((r) => statusOf(r) === 'full');
-  const allAdd = !allFull && rows.every((r) => ['full', 'add_boat'].includes(statusOf(r)));
-  const [t, ap] = fmtTime(rows[0].start).split(' ');
+function Row({ q, row, icon, onOpen, first }: { q: PickerQuery; row: PickerRow; icon: boolean; onOpen: () => void; first: boolean }) {
+  const s = statusOf(row);
+  const dim = s === 'full';
+  const [t, ap] = fmtTime(row.start).split(' ');
+  const party = q.adults + q.kids;
+  const sub = s === 'add_boat' ? <span style={{ color: '#9A5B00', fontWeight: 700 }}>Second boat · not online yet</span>
+    : s === 'full' ? <span>{row.seats_left ? `${row.seats_left} left · not enough for ${party}` : 'Sold out'}</span>
+    : <span style={{ color: row.seats_left != null && row.seats_left <= 3 ? C.orange : C.muted, fontWeight: 700 }}>
+        {[row.seats_left != null ? `${row.seats_left} left` : '', s === 'call' ? 'call to book' : '', priceLine(row)].filter(Boolean).join(' · ')}
+      </span>;
+  const action = s === 'going' || s === 'open' ? <span style={btn(C.teal)}>Book</span>
+    : s === 'full' ? <span style={btn('white', C.faint, '#C9D2D6')}>Waitlist</span>
+    : <span style={btn('white', '#9A5B00', '#F0A73A')}>Call</span>;
   return (
-    <div style={{ display: 'flex', gap: 10, background: allFull ? C.grey : allAdd ? C.amber : 'white', border: pick ? `2px solid ${C.teal}` : allFull ? `1px dashed ${C.greyLine}` : allAdd ? `1px solid ${C.amberLine}` : `1px solid ${C.line}`, borderRadius: 12, padding: 10, margin: '0 0 8px', boxShadow: pick ? '0 2px 8px rgba(21,111,140,.15)' : 'none' }}>
-      <div style={{ flex: 'none', width: 62, alignSelf: 'flex-start', textAlign: 'center', background: '#EEF6F8', borderRadius: 8, padding: '6px 2px' }}>
-        <div style={{ fontSize: 17, fontWeight: 800, color: C.teal, lineHeight: 1 }}>{t}</div>
-        <div style={{ fontSize: 11, fontWeight: 700, color: C.teal, marginTop: 2 }}>{ap}</div>
-        <div style={{ fontSize: 10.5, color: C.muted, marginTop: 3 }}>{fmtDay(rows[0].day).replace(',', '')}</div>
+    <button type="button" onClick={onOpen}
+      style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', background: 'none', border: 'none', borderTop: first ? 'none' : `1px solid ${C.line}`, padding: '11px 2px', cursor: 'pointer', textAlign: 'left', font: 'inherit' }}>
+      <div style={{ flex: 'none', width: 54, color: dim ? '#9DB9C3' : C.teal }}>
+        <div style={{ fontSize: 17, fontWeight: 800, lineHeight: 1 }}>{t}</div>
+        <div style={{ fontSize: 11, fontWeight: 700, marginTop: 2 }}>{ap}</div>
       </div>
       <div style={{ flex: 1, minWidth: 0 }}>
-        {rows.map((r, i) => <TripRow key={`${r.availability_pk}`} q={q} row={r} first={i === 0} />)}
+        <div style={{ fontWeight: 700, fontSize: 14.5, color: dim ? C.faint : C.text, lineHeight: 1.25 }}>{icon ? (row.kind === 'kayak' ? '🛶 ' : '⛴ ') : ''}{shortName(row.tour)}</div>
+        <div style={{ fontSize: 12.5, marginTop: 2, color: C.faint }}>{sub}</div>
       </div>
-    </div>
+      {action}
+    </button>
   );
 }
-
-// Compact line inside the amber (second boat) or grey (full, waitlist) box.
-function BoxLine({ q, row, kind }: { q: PickerQuery; row: PickerRow; kind: 'add' | 'full' }) {
-  const [form, setForm] = useState(false);
-  const [sent, setSent] = useState<string | false>(false);
-  return (
-    <div style={{ padding: '8px 0', borderTop: '1px solid rgba(0,0,0,.07)' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-        <span style={{ fontSize: 13, color: C.text, lineHeight: 1.3 }}><b style={{ fontSize: 15, color: C.teal }}>{fmtTime(row.start)}</b> <span style={{ color: C.muted, fontSize: 12 }}>{fmtDay(row.day)}</span><br />{row.tour.replace(/ (Eco-)?Cruise$| Excursion$/, '')}{row.seats_left != null && kind === 'full' ? <span style={{ color: C.muted, fontSize: 12 }}> · {row.seats_left ? seatsText(row.seats_left) : 'sold out'}</span> : null}</span>
-        {kind === 'add'
-          ? <a href={PHONE_TEL} style={{ ...btn('white', C.teal, C.teal), textDecoration: 'none', padding: '6px 10px' }}>Call to book</a>
-          : !sent && <button type="button" onClick={() => setForm(!form)} style={{ ...btn('white', '#55636A', '#9AA8AE'), padding: '6px 10px' }}>Join waitlist</button>}
-      </div>
-      {kind === 'add' && !sent && <button type="button" onClick={() => setForm(!form)} style={{ background: 'none', border: 'none', color: C.teal, fontSize: 12, textDecoration: 'underline', cursor: 'pointer', padding: '4px 0 0', float: 'right' }}>or have us call you</button>}
-      <div style={{ clear: 'both' }} />
-      {sent && <div style={{ fontSize: 12, color: C.teal, marginTop: 4, fontWeight: 700 }}>{kind === 'full' ? (sent === 'sms' ? "You're on the waitlist. We'll text you a booking link if a seat opens." : sent === 'email' ? "You're on the waitlist. We'll email you a booking link if a seat opens." : "You're on the waitlist. We'll let you know if seats open up.") : "Got it. We'll call you back (8 AM to 6 PM)."}</div>}
-      {form && !sent && <ContactForm q={q} row={row} mode={kind === 'full' ? 'waitlist' : 'callback'} label={kind === 'full' ? 'Join waitlist' : 'Call me back'} onDone={(how) => setSent(how || 'yes')} />}
-    </div>
-  );
-}
-
-const Box = ({ tone, title, sub, children }: { tone: 'amber' | 'grey'; title: string; sub: string; children: ReactNode }) => (
-  <div style={{ borderRadius: 12, padding: '10px 12px', margin: '2px 0 8px', background: tone === 'amber' ? C.amber : C.grey, border: `1px solid ${tone === 'amber' ? C.amberLine : C.greyLine}` }}>
-    <div style={{ fontWeight: 700, fontSize: 13.5, color: C.text }}>{title}</div>
-    <div style={{ fontSize: 12.5, color: C.muted, margin: '3px 0 4px', lineHeight: 1.35 }}>{sub}</div>
-    {children}
-  </div>
-);
 
 const RANK: Record<string, number> = { going: 0, open: 0, call: 1, add_boat: 2, full: 3 };
-const byTime = (x: PickerRow, y: PickerRow) => x.day.localeCompare(y.day) || x.start.localeCompare(y.start) || (RANK[statusOf(x)] ?? 1) - (RANK[statusOf(y)] ?? 1) || (x.pick ? -1 : y.pick ? 1 : 0);
+const byTime = (x: PickerRow, y: PickerRow) => x.start.localeCompare(y.start) || (RANK[statusOf(x)] ?? 1) - (RANK[statusOf(y)] ?? 1) || (x.kind === y.kind ? 0 : x.kind === 'kayak' ? -1 : 1);
+const card = { background: 'white', border: `1px solid ${C.line}`, borderRadius: 12, padding: '2px 12px', margin: '10px 0 0' };
+const suggest = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left' as const, background: 'white', border: `1px solid ${C.line}`, borderRadius: 10, padding: '10px 12px', fontSize: 13.5, margin: '7px 0 0', cursor: 'pointer', color: C.text, font: 'inherit' };
 
-function Section({ q, kind, rows, showFull }: { q: PickerQuery; kind: 'kayak' | 'boat'; rows: PickerRow[]; showFull: boolean }) {
-  // Sold-out trips sit in time order among the others (grey), so they are easy to find.
-  // Everything in time order: bookable, call, second boat (amber) and, if shown, sold out (grey).
-  const cards = rows.filter((r) => ['going', 'open', 'call', 'add_boat'].includes(statusOf(r)) || (showFull && statusOf(r) === 'full')).sort(byTime);
-  if (!cards.length) return null;
-  const groups: PickerRow[][] = [];
-  for (const r of cards) {
-    const g = groups[groups.length - 1];
-    if (g && g[0].day === r.day && g[0].start === r.start) g.push(r); else groups.push([r]);
-  }
-  return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', margin: '12px 0 6px' }}>
-        <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', color: C.teal }}>{kind === 'kayak' ? '🛶 Kayak tours' : '⛴ Boat tours'}</span>
-        <span style={{ fontSize: 11.5, color: C.muted }}>{kind === 'kayak' ? 'guided paddle, about 2.5 hrs' : 'covered boat, up to 6 guests'}</span>
-      </div>
-      {groups.map((g) => <TimeGroup key={`${g[0].day}${g[0].start}`} q={q} rows={g} />)}
-    </div>
-  );
-}
-
-export function PickerResults({ q, rows, nearby = [], onDay, onBack }: { q: PickerQuery; rows: PickerRow[]; nearby?: NearbyDay[]; onDay?: (day: string) => void; onBack?: () => void }) {
-  const party = `${q.adults} ${q.adults === 1 ? 'adult' : 'adults'}${q.kids ? `, ${q.kids} ${q.kids === 1 ? 'child' : 'children'}` : ''}`;
-  const when = q.from === q.to ? fmtDay(q.from) : `${fmtDay(q.from)} to ${fmtDay(q.to)}`;
-  const kinds = q.type === 'both' ? 'Kayak + Boat' : q.type === 'kayak' ? 'Kayak' : 'Boat';
+export function PickerResults({ q, rows, nearby = [], others = [], rental = null, onDay, onBack, onEdit }: {
+  q: PickerQuery; rows: PickerRow[]; nearby?: NearbyDay[]; others?: OtherTrips[]; rental?: Rental | null;
+  onDay?: (day: string, type?: PickerQuery['type']) => void; onBack?: () => void; onEdit?: () => void;
+}) {
+  const range = q.from !== q.to;
+  const days = useMemo(() => { const out: string[] = []; for (let d = q.from; d <= q.to && out.length < 7; d = addDays(d, 1)) out.push(d); return out; }, [q.from, q.to]);
+  const openOn = (d: string) => rows.some((r) => r.day === d && r.action === 'book');
+  const [day, setDay] = useState(() => days.find(openOn) || days[0]);
   const bookable = rows.some((r) => r.action === 'book');
-  const fullCount = rows.filter((r) => statusOf(r) === 'full').length;
   const [showFull, setShowFull] = useState(!bookable);
-  const days = [...new Set(rows.map((r) => r.day))].sort();
-  // Kayak / boat switch so nobody has to scroll past one to find the other.
   const [only, setOnly] = useState<'all' | 'kayak' | 'boat'>('all');
-  const nOf = (k: string) => rows.filter((r) => r.kind === k && (showFull || statusOf(r) !== 'full')).length;
-  const both = nOf('kayak') > 0 && nOf('boat') > 0;
+  const [open, setOpen] = useState<PickerRow | null>(null);
+  const dayRows = rows.filter((r) => r.day === day);
+  const visible = (r: PickerRow) => showFull || statusOf(r) !== 'full';
+  const nOf = (k: string) => dayRows.filter((r) => r.kind === k && visible(r)).length;
+  const both = q.type === 'both' && nOf('kayak') > 0 && nOf('boat') > 0;
+  const list = dayRows.filter((r) => visible(r) && (!both || only === 'all' || r.kind === only)).sort(byTime);
+  const fullCount = dayRows.filter((r) => statusOf(r) === 'full').length;
+  const kinds = q.type === 'both' ? 'Kayak + Boat' : q.type === 'kayak' ? 'Kayak' : 'Boat';
+  const when = range ? `${fmtDay(q.from, { month: 'short', day: 'numeric' })}–${fmtDay(q.to, { day: 'numeric' })}` : fmtDay(q.from);
   const tab = (v: 'all' | 'kayak' | 'boat', text: string) => (
     <button type="button" aria-pressed={only === v} onClick={() => setOnly(v)}
       style={{ flex: 1, padding: '8px 4px', fontSize: 13, fontWeight: 700, borderRadius: 8, cursor: 'pointer', border: `1px solid ${only === v ? C.teal : C.line}`, background: only === v ? C.teal : 'white', color: only === v ? 'white' : C.teal }}>{text}</button>
   );
+  const dayBookable = dayRows.some((r) => r.action === 'book');
   return (
-    <div style={{ background: C.soft, border: `1px solid ${C.line}`, borderRadius: 12, padding: '10px 12px 12px' }}>
+    <div style={{ background: C.soft, border: `1px solid ${C.line}`, borderRadius: 14, padding: '10px 12px 12px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        {onBack && <button type="button" onClick={onBack} aria-label="Back" style={{ background: 'white', border: `1px solid ${C.line}`, borderRadius: 8, padding: '4px 10px', fontSize: 13, fontWeight: 700, color: C.teal, cursor: 'pointer', flex: 'none' }}>‹ Back</button>}
-        <div style={{ fontSize: 13, color: C.muted }}>{when} · {party} · {kinds}{q.private ? ' · private' : ''}</div>
+        {onBack && <button type="button" onClick={onBack} aria-label="Back" style={{ background: 'white', border: `1px solid ${C.line}`, borderRadius: 8, padding: '5px 10px', fontSize: 13, fontWeight: 700, color: C.teal, cursor: 'pointer', flex: 'none' }}>‹ Back</button>}
+        <div style={{ flex: 1, fontSize: 13, color: C.muted, lineHeight: 1.3 }}>{when} · {partyText(q)} · {kinds}{q.private ? ' · private' : ''}</div>
+        {onEdit && <button type="button" onClick={onEdit} style={{ background: 'none', border: 'none', color: C.teal, fontWeight: 700, fontSize: 13, textDecoration: 'underline', cursor: 'pointer', flex: 'none', padding: 0 }}>Edit search</button>}
       </div>
-      {!bookable && (
-        <Box tone="grey" title={q.from === q.to ? `${fmtDay(q.from)} is full online` : 'Nothing open online for those dates'}
-          sub={nearby.length ? 'These nearby days still have room:' : 'Try other dates, or call us. We can often make room.'}>
-          {nearby.map((d) => (
-            <button key={d.day} type="button" onClick={() => onDay && onDay(d.day)}
-              style={{ display: 'block', width: '100%', textAlign: 'left', background: 'white', border: '1px dashed #9CC2D0', borderRadius: 10, padding: '9px 12px', fontSize: 13, margin: '6px 0 0', cursor: 'pointer', color: C.text }}>
-              <b>{fmtDay(d.day)}</b> · {[d.kayak ? `${d.kayak} kayak` : '', d.boat ? `${d.boat} boat` : ''].filter(Boolean).join(', ')} {d.kayak + d.boat === 1 ? 'trip' : 'trips'} open <span style={{ color: C.teal, fontWeight: 700 }}>Show ›</span>
+
+      {range && (
+        <div style={{ display: 'flex', gap: 6, margin: '10px 0 0', overflowX: 'auto' }}>
+          {days.map((d) => {
+            const sel = d === day, has = openOn(d);
+            return (
+              <button key={d} type="button" aria-pressed={sel} onClick={() => setDay(d)}
+                style={{ flex: '1 0 52px', padding: '6px 2px 5px', borderRadius: 10, cursor: 'pointer', border: `1px solid ${sel ? C.teal : C.line}`, background: sel ? C.teal : 'white', color: sel ? 'white' : C.text, textAlign: 'center' }}>
+                <div style={{ fontSize: 11, opacity: .85 }}>{fmtDay(d, { weekday: 'short' })}</div>
+                <div style={{ fontSize: 17, fontWeight: 800, lineHeight: 1.1 }}>{fmtDay(d, { day: 'numeric' })}</div>
+                <div style={{ height: 6, display: 'flex', justifyContent: 'center', marginTop: 2 }}>{has && <span style={{ width: 6, height: 6, borderRadius: 6, background: sel ? 'white' : '#2E9D6B' }} />}</div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {both && <div style={{ display: 'flex', gap: 6, margin: '10px 0 0' }}>{tab('all', 'All')}{tab('kayak', `🛶 Kayak (${nOf('kayak')})`)}{tab('boat', `⛴ Boat (${nOf('boat')})`)}</div>}
+
+      {!dayBookable && (
+        <div style={{ ...card, padding: '10px 12px 12px' }}>
+          <div style={{ fontWeight: 800, fontSize: 15, color: C.text }}>{range ? `${fmtDay(day)} is full online` : !bookable ? `${fmtDay(q.from)} is full online` : 'Nothing open online'}</div>
+          {others.filter((o) => !range || o.day === day).map((o) => (
+            <button key={o.kind + o.day} type="button" onClick={() => onDay && onDay(o.day, o.kind)} style={{ ...suggest, borderColor: '#9CC2D0', background: '#F2F9FB' }}>
+              <span>{o.kind === 'kayak' ? '🛶 Kayak tours' : '⛴ Boat tours'} have room {o.day === q.from && !range ? 'that day' : `on ${fmtDay(o.day)}`}: <b>{o.trips} {o.trips === 1 ? 'trip' : 'trips'}</b>, up to {o.seats} {o.seats === 1 ? 'seat' : 'seats'}</span>
+              <span style={{ color: C.teal, fontWeight: 700, flex: 'none' }}>See them ›</span>
             </button>
           ))}
-        </Box>
+          {!range && nearby.length > 0 && <div style={{ fontSize: 12.5, color: C.muted, margin: '8px 0 0' }}>These nearby days have room:</div>}
+          {!range && nearby.map((d) => (
+            <button key={d.day} type="button" onClick={() => onDay && onDay(d.day)} style={suggest}>
+              <span><b>{fmtDay(d.day)}</b> · {[d.kayak ? `${d.kayak} kayak` : '', d.boat ? `${d.boat} boat` : ''].filter(Boolean).join(', ')} {d.kayak + d.boat === 1 ? 'trip' : 'trips'}</span>
+              <span style={{ color: C.teal, fontWeight: 700, flex: 'none' }}>Show ›</span>
+            </button>
+          ))}
+          {range && days.some(openOn) && <div style={{ fontSize: 12.5, color: C.muted, marginTop: 6 }}>Days with a green dot above still have room.</div>}
+          {!others.length && !nearby.length && !days.some(openOn) && <div style={{ fontSize: 12.5, color: C.muted, marginTop: 4 }}>Try other dates, or call us. We can often make room.</div>}
+        </div>
       )}
+
       {fullCount > 0 && (
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: C.text, margin: '10px 0 0', cursor: 'pointer' }}>
           <input type="checkbox" checked={showFull} onChange={(e) => setShowFull(e.target.checked)} />
           Show sold-out trips ({fullCount}) to join the waitlist
         </label>
       )}
-      {both && (
-        <div style={{ display: 'flex', gap: 6, margin: '10px 0 0', position: 'sticky', top: 0, zIndex: 2, background: C.soft, padding: '4px 0' }}>
-          {tab('all', 'All')}{tab('kayak', `🛶 Kayak (${nOf('kayak')})`)}{tab('boat', `⛴ Boat (${nOf('boat')})`)}
+
+      {list.length > 0 && (
+        <div style={card}>
+          {list.map((r, i) => <Row key={r.availability_pk} q={q} row={r} icon={q.type === 'both' && only === 'all'} first={i === 0} onOpen={() => setOpen(r)} />)}
         </div>
       )}
-      {days.map((day) => {
-        const dayRows = rows.filter((r) => r.day === day && (only === 'all' || r.kind === only));
-        const shown = dayRows.some((r) => statusOf(r) !== 'full' || showFull);
-        if (!shown) return null;
-        return (
-          <div key={day}>
-            {days.length > 1 && (
-              <div style={{ margin: '16px -12px 0', padding: '7px 12px', background: C.teal, color: 'white', fontWeight: 800, fontSize: 14, letterSpacing: '.02em' }}>
-                {new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' })}
-              </div>
-            )}
-            <Section q={q} kind="kayak" rows={dayRows.filter((r) => r.kind === 'kayak')} showFull={showFull} />
-            <Section q={q} kind="boat" rows={dayRows.filter((r) => r.kind === 'boat')} showFull={showFull} />
-          </div>
-        );
-      })}
+
+      {!dayBookable && rental && (
+        <a href={rental.url} target="_blank" rel="noopener" style={{ ...card, display: 'flex', gap: 10, alignItems: 'center', padding: '10px 12px', textDecoration: 'none', color: C.text }}>
+          <span style={{ fontSize: 24 }}>🛶</span>
+          <span style={{ flex: 1 }}><b style={{ display: 'block', fontSize: 14 }}>{rental.title}</b><span style={{ fontSize: 12.5, color: C.muted }}>{rental.text}</span></span>
+          <span style={{ color: C.teal, fontWeight: 700, fontSize: 13, flex: 'none' }}>Rentals ›</span>
+        </a>
+      )}
+
       <div style={{ fontSize: 12.5, color: C.muted, textAlign: 'center', marginTop: 10, lineHeight: 1.4 }}>
-        Bigger group, or a different time? Call <a href={PHONE_TEL} style={{ color: C.teal, fontWeight: 700 }}>{PHONE}</a>.<br />We can often make room by phone.
+        Bigger group or a different time? Call <a href={PHONE_TEL} style={{ color: C.teal, fontWeight: 700 }}>{PHONE}</a>.
+        {rows.some((r) => r.price) && <><br /><span style={{ fontSize: 11.5 }}>Prices are per person; the final price is shown at checkout.</span></>}
       </div>
+      {open && <Details q={q} row={open} onClose={() => setOpen(null)} />}
     </div>
   );
 }

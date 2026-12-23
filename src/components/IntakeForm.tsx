@@ -92,9 +92,10 @@ export function IntakeForm({ initialTourType }: { initialTourType?: TourType }) 
     }
   };
   // Back: to the earlier result (after "Show" on a nearby day), else to the search form with its answers kept.
-  if (found) return <PickerResults q={found.q} rows={found.a.rows} nearby={found.a.nearby}
+  if (found) return <PickerResults q={found.q} rows={found.a.rows} nearby={found.a.nearby} others={found.a.others} rental={found.a.rental}
+    onEdit={() => { setHist([]); setFound(null); }}
     onBack={() => { const prev = hist[hist.length - 1]; setHist(hist.slice(0, -1)); setFound(prev || null); }}
-    onDay={async (day) => { const q2 = { ...found.q, from: day, to: day }; try { const a = await searchTours(q2); setHist([...hist, found]); setFound({ q: q2, a }); } catch { /* keep the current list */ } }} />;
+    onDay={async (day, type) => { const q2 = { ...found.q, from: day, to: day, ...(type ? { type } : {}) }; try { const a = await searchTours(q2); setHist([...hist, found]); setFound({ q: q2, a }); } catch { /* keep the current list */ } }} />;
   if (submitted) {
     return (
       <div style={{ padding: '10px 14px', background: '#F5F5F4', borderRadius: 12, fontSize: 13, color: '#57534E' }}>
