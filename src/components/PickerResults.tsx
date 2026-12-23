@@ -53,7 +53,7 @@ function ContactForm({ q, row, label, onDone }: { q: PickerQuery; row: PickerRow
   );
 }
 
-function BookCard({ q, row }: { q: PickerQuery; row: PickerRow }) {
+function TripRow({ q, row, first }: { q: PickerQuery; row: PickerRow; first: boolean }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const photo = getTourPhoto(row.tour);
@@ -70,13 +70,8 @@ function BookCard({ q, row }: { q: PickerQuery; row: PickerRow }) {
     setBusy(false);
   };
   return (
-    <div style={{ background: 'white', border: row.pick ? `2px solid ${C.teal}` : `1px solid ${C.line}`, borderRadius: 12, padding: 10, margin: '0 0 8px', boxShadow: row.pick ? '0 2px 8px rgba(21,111,140,.15)' : 'none' }}>
+    <div style={{ padding: first ? 0 : '8px 0 0', marginTop: first ? 0 : 8, borderTop: first ? 'none' : `1px solid ${C.line}` }}>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-        <div style={{ flex: 'none', width: 62, textAlign: 'center', background: '#EEF6F8', borderRadius: 8, padding: '6px 2px' }}>
-          <div style={{ fontSize: 17, fontWeight: 800, color: C.teal, lineHeight: 1 }}>{fmtTime(row.start).split(' ')[0]}</div>
-          <div style={{ fontSize: 11, fontWeight: 700, color: C.teal, marginTop: 2 }}>{fmtTime(row.start).split(' ')[1]}</div>
-          <div style={{ fontSize: 10.5, color: C.muted, marginTop: 3 }}>{fmtDay(row.day).replace(',', '')}</div>
-        </div>
         {photo && <img src={photo} alt="" loading="lazy" style={{ width: 46, height: 46, objectFit: 'cover', borderRadius: 8, flex: 'none' }} />}
         <div style={{ flex: 1, minWidth: 0 }}>
           <Tag r={row} />
@@ -92,6 +87,24 @@ function BookCard({ q, row }: { q: PickerQuery; row: PickerRow }) {
   );
 }
 
+// One card per launch time; every trip leaving at that time is listed inside it.
+function TimeGroup({ q, rows }: { q: PickerQuery; rows: PickerRow[] }) {
+  const pick = rows.some((r) => r.pick);
+  const [t, ap] = fmtTime(rows[0].start).split(' ');
+  return (
+    <div style={{ display: 'flex', gap: 10, background: 'white', border: pick ? `2px solid ${C.teal}` : `1px solid ${C.line}`, borderRadius: 12, padding: 10, margin: '0 0 8px', boxShadow: pick ? '0 2px 8px rgba(21,111,140,.15)' : 'none' }}>
+      <div style={{ flex: 'none', width: 62, alignSelf: 'flex-start', textAlign: 'center', background: '#EEF6F8', borderRadius: 8, padding: '6px 2px' }}>
+        <div style={{ fontSize: 17, fontWeight: 800, color: C.teal, lineHeight: 1 }}>{t}</div>
+        <div style={{ fontSize: 11, fontWeight: 700, color: C.teal, marginTop: 2 }}>{ap}</div>
+        <div style={{ fontSize: 10.5, color: C.muted, marginTop: 3 }}>{fmtDay(rows[0].day).replace(',', '')}</div>
+      </div>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        {rows.map((r, i) => <TripRow key={`${r.availability_pk}`} q={q} row={r} first={i === 0} />)}
+      </div>
+    </div>
+  );
+}
+
 // Compact line inside the amber (second boat) or grey (full, waitlist) box.
 function BoxLine({ q, row, kind }: { q: PickerQuery; row: PickerRow; kind: 'add' | 'full' }) {
   const [form, setForm] = useState(false);
@@ -99,7 +112,7 @@ function BoxLine({ q, row, kind }: { q: PickerQuery; row: PickerRow; kind: 'add'
   return (
     <div style={{ padding: '8px 0', borderTop: '1px solid rgba(0,0,0,.07)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-        <span style={{ fontSize: 13, color: C.text, lineHeight: 1.3 }}><b style={{ fontSize: 15, color: C.teal }}>{fmtTime(row.start)}</b> <span style={{ color: C.muted, fontSize: 12 }}>{fmtDay(row.day)}</span><br />{row.tour.replace(/ (Eco-)?Cruise$| Excursion$/, '')}{row.seats_left != null && kind === 'full' ? <span style={{ color: C.muted, fontSize: 12 }}> · {seatsText(row.seats_left)}</span> : null}</span>
+        <span style={{ fontSize: 13, color: C.text, lineHeight: 1.3 }}><b style={{ fontSize: 15, color: C.teal }}>{fmtTime(row.start)}</b> <span style={{ color: C.muted, fontSize: 12 }}>{fmtDay(row.day)}</span><br />{row.tour.replace(/ (Eco-)?Cruise$| Excursion$/, '')}{row.seats_left != null && kind === 'full' ? <span style={{ color: C.muted, fontSize: 12 }}> · {row.seats_left ? seatsText(row.seats_left) : 'sold out'}</span> : null}</span>
         {kind === 'add'
           ? <a href={PHONE_TEL} style={{ ...btn('white', C.teal, C.teal), textDecoration: 'none', padding: '6px 10px' }}>Call to book</a>
           : !sent && <button type="button" onClick={() => setForm(!form)} style={{ ...btn('white', '#55636A', '#9AA8AE'), padding: '6px 10px' }}>Join waitlist</button>}
@@ -120,25 +133,32 @@ const Box = ({ tone, title, sub, children }: { tone: 'amber' | 'grey'; title: st
   </div>
 );
 
-function Section({ q, kind, rows }: { q: PickerQuery; kind: 'kayak' | 'boat'; rows: PickerRow[] }) {
-  const cards = rows.filter((r) => ['going', 'open', 'call'].includes(statusOf(r)));
-  const add = rows.filter((r) => statusOf(r) === 'add_boat');
-  const full = rows.filter((r) => statusOf(r) === 'full');
-  if (!rows.length) return null;
+const byTime = (x: PickerRow, y: PickerRow) => x.day.localeCompare(y.day) || x.start.localeCompare(y.start) || (x.pick ? -1 : y.pick ? 1 : 0);
+
+function Section({ q, kind, rows, showFull }: { q: PickerQuery; kind: 'kayak' | 'boat'; rows: PickerRow[]; showFull: boolean }) {
+  const cards = rows.filter((r) => ['going', 'open', 'call'].includes(statusOf(r))).sort(byTime);
+  const add = rows.filter((r) => statusOf(r) === 'add_boat').sort(byTime);
+  const full = rows.filter((r) => statusOf(r) === 'full').sort(byTime);
+  if (!cards.length && !add.length && !(showFull && full.length)) return null;
+  const groups: PickerRow[][] = [];
+  for (const r of cards) {
+    const g = groups[groups.length - 1];
+    if (g && g[0].day === r.day && g[0].start === r.start) g.push(r); else groups.push([r]);
+  }
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', margin: '12px 0 6px' }}>
         <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', color: C.teal }}>{kind === 'kayak' ? '🛶 Kayak tours' : '⛴ Boat tours'}</span>
         <span style={{ fontSize: 11.5, color: C.muted }}>{kind === 'kayak' ? 'guided paddle, about 2.5 hrs' : 'covered boat, up to 6 guests'}</span>
       </div>
-      {cards.map((r) => <BookCard key={`${r.day}${r.start}${r.availability_pk}`} q={q} row={r} />)}
+      {groups.map((g) => <TimeGroup key={`${g[0].day}${g[0].start}`} q={q} rows={g} />)}
       {add.length > 0 && (
         <Box tone="amber" title="Not open online yet: call to book" sub="These trips run on our second boat, which isn't open for online booking yet. Call and we can book it for your group.">
           {add.map((r) => <BoxLine key={`a${r.day}${r.start}${r.availability_pk}`} q={q} row={r} kind="add" />)}
         </Box>
       )}
-      {full.length > 0 && (
-        <Box tone="grey" title="Full for your group" sub="Join the waitlist and we'll let you know if seats open up.">
+      {showFull && full.length > 0 && (
+        <Box tone="grey" title="Sold out or full for your group" sub="Join the waitlist and we'll let you know if seats open up.">
           {full.map((r) => <BoxLine key={`f${r.day}${r.start}${r.availability_pk}`} q={q} row={r} kind="full" />)}
         </Box>
       )}
@@ -151,6 +171,8 @@ export function PickerResults({ q, rows, nearby = [], onDay }: { q: PickerQuery;
   const when = q.from === q.to ? fmtDay(q.from) : `${fmtDay(q.from)} to ${fmtDay(q.to)}`;
   const kinds = q.type === 'both' ? 'Kayak + Boat' : q.type === 'kayak' ? 'Kayak' : 'Boat';
   const bookable = rows.some((r) => r.action === 'book');
+  const fullCount = rows.filter((r) => statusOf(r) === 'full').length;
+  const [showFull, setShowFull] = useState(!bookable);
   return (
     <div style={{ background: C.soft, border: `1px solid ${C.line}`, borderRadius: 12, padding: '10px 12px 12px' }}>
       <div style={{ fontSize: 13, color: C.muted }}>{when} · {party} · {kinds}{q.private ? ' · private' : ''}</div>
@@ -165,8 +187,14 @@ export function PickerResults({ q, rows, nearby = [], onDay }: { q: PickerQuery;
           ))}
         </Box>
       )}
-      <Section q={q} kind="kayak" rows={rows.filter((r) => r.kind === 'kayak')} />
-      <Section q={q} kind="boat" rows={rows.filter((r) => r.kind === 'boat')} />
+      {fullCount > 0 && (
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: C.text, margin: '10px 0 0', cursor: 'pointer' }}>
+          <input type="checkbox" checked={showFull} onChange={(e) => setShowFull(e.target.checked)} />
+          Show sold-out trips ({fullCount}) to join the waitlist
+        </label>
+      )}
+      <Section q={q} kind="kayak" rows={rows.filter((r) => r.kind === 'kayak')} showFull={showFull} />
+      <Section q={q} kind="boat" rows={rows.filter((r) => r.kind === 'boat')} showFull={showFull} />
       <div style={{ fontSize: 12.5, color: C.muted, textAlign: 'center', marginTop: 10, lineHeight: 1.4 }}>
         Bigger group, or a different time? Call <a href={PHONE_TEL} style={{ color: C.teal, fontWeight: 700 }}>{PHONE}</a>.<br />We can often make room by phone.
       </div>
