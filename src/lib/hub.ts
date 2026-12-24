@@ -8,13 +8,13 @@ export type PickerRow = {
   day: string; kind: 'kayak' | 'boat'; item_pk: number; tour: string; start: string; end: string; availability_pk: number;
   seats_left: number | null; action: 'book' | 'call' | 'waitlist'; tier: 'main' | 'more'; note: string | null;
   status?: 'going' | 'open' | 'call' | 'add_boat' | 'full'; pick?: boolean;
-  length?: string; price?: number; price_child?: number;
+  length?: string; price?: number; price_child?: number; same_day?: boolean;
 };
 export type NearbyDay = { day: string; kayak: number; boat: number };
 export type OtherTrips = { day: string; kind: 'kayak' | 'boat'; trips: number; seats: number };
 export type Rental = { title: string; text: string; url: string; phone: string };
 export type PickerAnswer = { rows: PickerRow[]; nearby: NearbyDay[]; others: OtherTrips[]; rental: Rental | null };
-export type TripDetails = { place: string; address: string; directions: string; length: string; arrive: string };
+export type TripDetails = { place: string; address: string; directions: string; length: string; arrive: string; photos?: string[] };
 export type LinkAnswer = { ok: boolean; url?: string; reason?: string; seats_left?: number; details?: TripDetails };
 
 const qs = (q: PickerQuery) =>

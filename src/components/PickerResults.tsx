@@ -37,6 +37,40 @@ const total = (q: PickerQuery, r: PickerRow) => {
   return q.adults * r.price + q.kids * (r.price_child ?? r.price);
 };
 
+// Tour pages on the website. "Learn more" opens in a new tab so the chat keeps its place.
+const TOUR_PAGES: Record<number, string> = {
+  51567: 'mangrove-tunnels-mudflats-kayak-tours', 122928: 'heart-of-the-rookery-bay-kayak-tour', 56571: 'sunset-bird-rookery-kayak-tour',
+  181243: 'essence-of-the-estuary-eco-cruise', 181245: 'lifes-a-beach-boat-tour', 181246: 'high-points-ancient-island-excursion',
+  209099: 'sunset-bird-rookery-boat-cruise', 196286: 'sunset-to-full-moon-cruise',
+};
+const tourPage = (pk: number) => (TOUR_PAGES[pk] ? `https://risingtidefl.com/activity/${TOUR_PAGES[pk]}/?utm_source=chat&utm_medium=picker` : '');
+
+// Swipeable photos (FareHarbor's own tour photos, once the details load).
+function Gallery({ photos }: { photos: string[] }) {
+  const [i, setI] = useState(0);
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  if (!photos.length) return <div style={{ width: '100%', height: 180, borderRadius: 12, background: '#DCE7EA' }} />;
+  const go = (n: number) => { const k = Math.max(0, Math.min(photos.length - 1, n)); el?.scrollTo({ left: k * el.clientWidth, behavior: 'smooth' }); };
+  const arrow = (side: 'l' | 'r') => (
+    <button type="button" aria-label={side === 'l' ? 'Previous photo' : 'Next photo'} onClick={() => go(i + (side === 'l' ? -1 : 1))}
+      style={{ position: 'absolute', top: '50%', [side === 'l' ? 'left' : 'right']: 8, transform: 'translateY(-50%)', width: 30, height: 30, borderRadius: 30, border: 'none', background: 'rgba(255,255,255,.85)', color: C.text, fontSize: 18, lineHeight: '30px', cursor: 'pointer', padding: 0, boxShadow: '0 1px 4px rgba(0,0,0,.2)' }}>{side === 'l' ? '‹' : '›'}</button>
+  );
+  return (
+    <div style={{ position: 'relative' }}>
+      <div ref={setEl} onScroll={(e) => setI(Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth)))}
+        style={{ display: 'flex', overflowX: 'auto', scrollSnapType: 'x mandatory', borderRadius: 12, scrollbarWidth: 'none', background: '#DCE7EA' }}>
+        {photos.map((u, k) => <img key={u} src={u} alt="" loading={k ? 'lazy' : 'eager'} style={{ flex: '0 0 100%', width: '100%', height: 180, objectFit: 'cover', scrollSnapAlign: 'start', display: 'block' }} />)}
+      </div>
+      {photos.length > 1 && <>
+        {i > 0 && arrow('l')}{i < photos.length - 1 && arrow('r')}
+        <div style={{ position: 'absolute', bottom: 8, left: 0, right: 0, display: 'flex', justifyContent: 'center', gap: 5 }}>
+          {photos.map((u, k) => <span key={u} style={{ width: 6, height: 6, borderRadius: 6, background: k === i ? 'white' : 'rgba(255,255,255,.55)', boxShadow: '0 0 2px rgba(0,0,0,.4)' }} />)}
+        </div>
+      </>}
+    </div>
+  );
+}
+
 type How = 'sms' | 'email' | '';
 function ContactForm({ q, row, label, mode, onDone }: { q: PickerQuery; row: PickerRow; label: string; mode: 'waitlist' | 'callback'; onDone: (how: How) => void }) {
   const [name, setName] = useState('');
@@ -113,7 +147,7 @@ function Details({ q, row, onClose }: { q: PickerQuery; row: PickerRow; onClose:
   const photo = getTourPhoto(row.tour);
   const seats = live?.seats_left ?? row.seats_left;
   const sum = total(q, row);
-  const filled = s !== 'full' && s !== 'add_boat' && live && !live.ok && live.reason === 'no_longer_fits';
+  const filled = (s === 'going' || s === 'open') && live && !live.ok && live.reason === 'no_longer_fits';
   const sub = row.kind === 'kayak' ? `Guided paddle${row.length ? ` · about ${row.length}` : ''}` : `Covered boat${row.length ? ` · ${row.length}` : ''} · up to 6 guests`;
   const line = (k: string, v: ReactNode, color = C.text) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '9px 0', borderTop: `1px solid ${C.line}`, fontSize: 14 }}>
@@ -129,9 +163,9 @@ function Details({ q, row, onClose }: { q: PickerQuery; row: PickerRow; onClose:
           <div style={{ width: 40, height: 4, borderRadius: 4, background: '#D5DDE0' }} />
           <button type="button" onClick={onClose} aria-label="Close" style={{ position: 'absolute', right: -6, top: -6, background: 'none', border: 'none', fontSize: 22, color: C.muted, cursor: 'pointer', lineHeight: 1 }}>×</button>
         </div>
-        {photo && <img src={photo} alt="" style={{ width: '100%', height: 170, objectFit: 'cover', borderRadius: 12, display: 'block', background: '#DCE7EA' }} />}
+        <Gallery photos={d?.photos?.length ? d.photos : photo ? [photo] : []} />
         <div style={{ fontSize: 18, fontWeight: 800, color: C.text, marginTop: 10, lineHeight: 1.2 }}>{row.tour}</div>
-        <div style={{ fontSize: 13, color: C.muted, margin: '2px 0 8px' }}>{sub}</div>
+        <div style={{ fontSize: 13, color: C.muted, margin: '2px 0 8px' }}>{sub}{tourPage(row.item_pk) && <> · <a href={tourPage(row.item_pk)} target="_blank" rel="noopener" style={{ color: C.teal, fontWeight: 700, textDecoration: 'none' }}>Learn more ›</a></>}</div>
         {line('When', `${fmtDay(row.day)} · ${fmtTime(row.start)}`)}
         {s === 'add_boat' ? line('Seats', 'Opens when booked by phone', '#92400E')
           : line('Seats left', s === 'full' || filled ? (seats ? `${seats} (not enough for ${q.adults + q.kids})` : 'Sold out') : seats ?? '', s === 'full' || filled ? C.faint : seats != null && seats <= 3 ? C.orange : C.text)}
@@ -140,7 +174,7 @@ function Details({ q, row, onClose }: { q: PickerQuery; row: PickerRow; onClose:
         {line('Meet at', d ? (d.place ? (d.directions ? <a href={d.directions} target="_blank" rel="noopener noreferrer" style={{ color: C.teal }}>{d.place}</a> : d.place) : '—') : <span style={{ color: C.faint, fontWeight: 400 }}>Loading…</span>)}
         {d?.arrive && <div style={{ fontSize: 12, color: C.muted, textAlign: 'right', marginTop: -4 }}>{d.arrive}</div>}
         {s === 'add_boat' && <div style={{ background: C.amber, border: `1px solid ${C.amberLine}`, color: '#92400E', borderRadius: 10, padding: '9px 11px', fontSize: 13, lineHeight: 1.4, marginTop: 10 }}>This trip runs on our second boat, which isn't open for online booking yet. Call and we can book it for your group.</div>}
-        {(s === 'going' || s === 'open') && row.note && !filled && <div style={{ fontSize: 12.5, color: '#36505A', background: '#EEF6F8', borderRadius: 10, padding: '8px 10px', marginTop: 10, lineHeight: 1.4 }}>{row.note}</div>}
+        {(s === 'going' || s === 'open' || s === 'call') && row.note && !filled && <div style={{ fontSize: 12.5, color: '#36505A', background: '#EEF6F8', borderRadius: 10, padding: '8px 10px', marginTop: 10, lineHeight: 1.4 }}>{row.note}</div>}
         {filled && <div style={{ fontSize: 13, color: C.orange, marginTop: 10 }}>That time just filled up. Join the waitlist below, or call us and we will find you a spot.</div>}
 
         <div style={{ marginTop: 14 }}>
@@ -173,7 +207,7 @@ function Row({ q, row, icon, onOpen, first }: { q: PickerQuery; row: PickerRow; 
   const sub = s === 'add_boat' ? <span style={{ color: '#9A5B00', fontWeight: 700 }}>Second boat · not online yet</span>
     : s === 'full' ? <span>{row.seats_left ? `${row.seats_left} left · not enough for ${party}` : 'Sold out'}</span>
     : <span style={{ color: row.seats_left != null && row.seats_left <= 3 ? C.orange : C.muted, fontWeight: 700 }}>
-        {[row.seats_left != null ? `${row.seats_left} left` : '', s === 'call' ? 'call to book' : '', priceLine(row)].filter(Boolean).join(' · ')}
+        {[row.seats_left != null ? `${row.seats_left} left` : '', s === 'call' ? (row.same_day ? 'same day, call to book' : 'call to book') : '', priceLine(row)].filter(Boolean).join(' · ')}
       </span>;
   const action = s === 'going' || s === 'open' ? <span style={btn(C.teal)}>Book</span>
     : s === 'full' ? <span style={btn('white', C.faint, '#C9D2D6')}>Waitlist</span>
